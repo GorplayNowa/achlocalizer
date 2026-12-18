@@ -29,6 +29,7 @@
 | `catalog-bundle <project.json> --out DIR` | собрать `translation.json` для общего каталога |
 | `catalog-index <catalog_dir>` | проверить переводы и собрать `index.json` |
 | `catalog-install [APP_ID]` | установить перевод из каталога или `--translation-file` (тихий режим `--quiet` для установщика) |
+| `catalog-sync` | установить/обновить все доступные переводы каталога для установленных игр Steam за один запуск (компаньон) |
 | `backups` | список резервных копий |
 | `restore [backup_id] [--app-id ID]` | восстановить оригинал из копии |
 | `diff <a.bin> <b.bin>` | семантическое сравнение двух схем |
@@ -179,6 +180,24 @@ achloc auto-install examples\real\925950_here_comes_niko_ru\project_925950_ru.js
 achloc auto-install portal2_ru.json --no-relaunch --guard-seconds 0 --json
 ```
 
+### `catalog-sync` — компаньон/установщик «все переводы разом»
+
+```
+achloc catalog-sync [--lang russian] [--catalog-url URL] [--cache-dir DIR] [--refresh]
+                      [--app-ids 925950,620] [--steam PATH] [--backup-dir DIR] [--convert-legacy]
+                      [--dry-run] [--offline] [--no-relaunch] [--guard-autostart] [--quiet] [--json]
+```
+
+Берёт из каталога все переводы выбранного языка, для каждого App ID находит локальную схему
+(`resolve_schema_path`), собирает её из оригинала (`build_from_translation`) и устанавливает с
+резервной копией и проверкой. Steam при необходимости закрывается один раз, после установки
+запускается (если не `--no-relaunch`); все успешные переводы регистрируются в хранителе, по желанию
+добавляется автозапуск хранителя (`--guard-autostart`, `--guard-force-offline`).
+`--dry-run` показывает, что было бы установлено, не меняя файлы; `--quiet` — тихий режим для
+установщика; `--json` — отчёт (`results[]`: `app_id`, `status` — `installed`/`already_installed`/
+`would_install`/`skipped`/`error`, `changed`, `backup_id`, `warnings`, `errors`; `registered[]`).
+Если для игры нет загруженной схемы, она пропускается с предупреждением (не ошибка).
+
 ## `guard`
 
 ```
@@ -195,7 +214,7 @@ Steam выставляет `WantsOfflineMode=1` в `loginusers.vdf` (с копи
 прописывает хранитель в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (для замороженной
 сборки — `dist\AchLocalizer-Guard\AchLocalizer-Guard.exe`).
 
-## `catalog-bundle`, `catalog-index`, `catalog-install`
+## `catalog-bundle`, `catalog-index`, `catalog-install`, `catalog-sync`
 
 ```
 achloc catalog-bundle <project.json> --out DIR [--version 1.0.0] [--license CC-BY-4.0]

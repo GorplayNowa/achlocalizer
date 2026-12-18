@@ -472,3 +472,74 @@ def test_cli_catalog_install_from_file_url_catalog(tmp_path, monkeypatch, capsys
         capsys,
     )
     assert code == 1 and data["ok"] is False
+
+
+def test_cli_catalog_sync_installs_all_and_dry_run(tmp_path, monkeypatch, capsys):
+    import importlib
+
+    cli_module = importlib.import_module("achlocalizer.cli.main")
+    from achlocalizer.steam.guard import list_installed
+
+    # fake catalog with our synthetic 999001 translation
+    catalog_root = _write_catalog(str(tmp_path / "catalog"), normalize_translation(make_translation()))
+    index_path = os.path.join(catalog_root, "index.json")
+    write_catalog_index(catalog_root, output_path=index_path)
+    index_url = "file:///" + index_path.replace("\\", "/")
+
+    raw = build_demo_schema()
+    target = tmp_path / "Steam" / "appcache" / "stats" / "UserGameStatsSchema_999001.bin"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(raw)
+
+    monkeypatch.setattr(cli_module, "_make_discovery", lambda steam: None)
+    monkeypatch.setattr(cli_module, "resolve_schema_path", lambda spec, discovery=None: str(target))
+    monkeypatch.setattr(cli_module, "is_steam_running", lambda: False)
+    monkeypatch.setenv("ACHLOC_LOCALIZER_INSTALLED_DIR", str(tmp_path / "installed"))
+
+    # dry run does not modify the schema
+    code, data = _run_cli_json(
+        cli_module.main,
+        ["catalog-sync", "--catalog-url", index_url, "--cache-dir", str(tmp_path / "cache"), "--dry-run", "--app-ids", "999001"],
+        capsys,
+    )
+    assert code == 0 and data["ok"] is True and data["dry_run"] is True, data
+    assert data["results"][0]["status"] == "would_install"
+    assert target.read_bytes() == raw
+    assert data["registered"] == []
+
+    # real sync with --no-relaunch: installs and registers in the guard
+    code, data = _run_cli_json(
+        cli_module.main,
+        ["catalog-sync", "--catalog-url", index_url, "--cache-dir", str(tmp_path / "cache"), "--no-relaunch", "--app-ids", "999001"],
+        capsys,
+    )
+    assert code == 0 and data["ok"] is True, data
+    assert data["results"][0]["status"] == "installed" and data["results"][0]["ok"] is True
+    assert data["results"][0]["backup_id"]
+    schema = SteamSchema(parse_kv_binary(target.read_bytes()))
+    assert schema.find_item("ACH_FIRST_STEP").title.existing_text("russian") == "Первый шаг"
+    assert len(list_installed()) == 1 and list_installed()[0].app_id == "999001"
+
+    # second sync: already installed, no new install / backup
+    before_bytes = target.read_bytes()
+    backups_before = len([p for p in (tmp_path / "backups").rglob("*") if p.is_file()]) if (tmp_path / "backups").exists() else 0
+    code, data = _run_cli_json(
+        cli_module.main,
+        ["catalog-sync", "--catalog-url", index_url, "--cache-dir", str(tmp_path / "cache"), "--no-relaunch", "--backup-dir", str(tmp_path / "backups"), "--app-ids", "999001"],
+        capsys,
+    )
+    assert code == 0 and data["results"][0]["status"] == "already_installed"
+    assert target.read_bytes() == before_bytes
+
+    # missing schema is reported as skipped warning, not a hard error
+    def missing(spec, discovery=None):
+        raise FileNotFoundError("no schema for " + str(spec))
+
+    monkeypatch.setattr(cli_module, "resolve_schema_path", missing)
+    code, data = _run_cli_json(
+        cli_module.main,
+        ["catalog-sync", "--catalog-url", index_url, "--cache-dir", str(tmp_path / "cache"), "--dry-run", "--app-ids", "999001"],
+        capsys,
+    )
+    assert code == 0 and data["ok"] is True and data["results"][0]["status"] == "skipped"
+    assert any("no schema" in w for w in data["warnings"])

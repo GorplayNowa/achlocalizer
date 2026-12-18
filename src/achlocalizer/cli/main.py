@@ -35,7 +35,9 @@ from ..core.backup import (
     list_backups,
     restore_backup,
     sha256_bytes,
+    sha256_file,
 )
+from ..core.processes import is_steam_running
 from ..core.kv import KVParseError, parse_kv_binary
 from ..core.languages import catalogue, language_label, normalize_language
 from ..core.schema import (
@@ -56,6 +58,12 @@ from ..localization.project import (
     item_internal_id,
 )
 from ..steam.autoinstall import auto_install, infer_steam_root
+from ..steam.control import (
+    launch_steam,
+    set_steam_offline_preference,
+    shutdown_steam,
+    wait_for_steam_started,
+)
 from ..steam.discovery import (
     SteamDiscovery,
     SteamNotFoundError,
@@ -970,6 +978,203 @@ def _register_for_guard(app_id: str, built_bytes: bytes, target_path: str, sourc
         return None
 
 
+def cmd_catalog_sync(args: argparse.Namespace) -> int:
+    """Install/update all catalog translations for installed Steam games at once."""
+    client = CatalogClient(args.catalog_url, cache_dir=args.cache_dir)
+    index = client.index(refresh=bool(args.refresh))
+    wanted_lang = normalize_language(args.lang or "russian")
+    only_ids = {x.strip() for x in (args.app_ids or "").split(",") if x.strip()}
+    entries_by_app: dict[str, list[dict[str, Any]]] = {}
+    for entry in index.get("entries", []):
+        if normalize_language(str(entry.get("language") or "")) != wanted_lang:
+            continue
+        app_id = str(entry.get("app_id") or "")
+        if only_ids and app_id not in only_ids:
+            continue
+        entries_by_app.setdefault(app_id, []).append(entry)
+
+    payload: dict[str, Any] = {
+        "ok": False,
+        "command": "catalog-sync",
+        "language": wanted_lang,
+        "catalog_url": args.catalog_url or client.index_url,
+        "dry_run": bool(args.dry_run),
+        "results": [],
+        "errors": [],
+        "warnings": [],
+        "steam_closed": None,
+        "offline_preference": None,
+        "relaunch": False,
+        "launch": None,
+        "registered": [],
+        "guard_autostart": None,
+    }
+    lines: list[str] = []
+    if not entries_by_app:
+        payload["errors"].append(f"В каталоге нет переводов на языке {wanted_lang}")
+        return _finish_catalog_sync(args, payload, lines)
+
+    discovery = _make_discovery(args.steam)
+    tasks: list[dict[str, Any]] = []
+    for app_id in sorted(entries_by_app):
+        entry = _select_catalog_entry(entries_by_app[app_id])
+        record: dict[str, Any] = {
+            "app_id": app_id,
+            "game": entry.get("game", ""),
+            "language": wanted_lang,
+            "status": "pending",
+            "ok": False,
+            "path": "",
+            "changed": 0,
+            "already_installed": False,
+            "backup_id": "",
+            "warnings": [],
+            "errors": [],
+        }
+        payload["results"].append(record)
+        try:
+            original_path = resolve_schema_path(app_id, discovery)
+        except (FileNotFoundError, ValueError) as exc:
+            record["status"] = "skipped"
+            record["errors"].append(str(exc))
+            payload["warnings"].append(f"App ID {app_id}: {exc}")
+            continue
+        record["path"] = original_path
+        try:
+            translation = client.get_translation(entry, refresh=bool(args.refresh))
+            original_bytes = _read_bytes(original_path)
+            build = build_from_translation(
+                translation, original_bytes, allow_legacy_conversion=bool(args.convert_legacy)
+            )
+        except (ValueError, OSError) as exc:
+            record["status"] = "error"
+            record["errors"].append(str(exc))
+            payload["errors"].append(f"App ID {app_id}: {exc}")
+            continue
+        record["changed"] = len([c for c in build.changes if c.action not in ("unchanged", "skipped_legacy")])
+        record["warnings"] = list(build.warnings)
+        if not build.ok or build.data is None:
+            record["status"] = "error"
+            record["errors"].extend(build.errors or ["ошибка сборки"])
+            payload["errors"].append(f"App ID {app_id}: " + "; ".join(build.errors or ["ошибка сборки"]))
+            continue
+        record["already_installed"] = sha256_bytes(build.data) == sha256_bytes(original_bytes)
+        record["_data"] = build.data
+        tasks.append(record)
+
+    if args.dry_run:
+        for record in tasks:
+            record["status"] = "already_installed" if record["already_installed"] else "would_install"
+            record["ok"] = True
+        payload["ok"] = not payload["errors"]
+        for record in payload["results"]:
+            lines.append(_format_sync_line(record))
+        return _finish_catalog_sync(args, payload, lines)
+
+    steam_root = os.path.abspath(args.steam) if args.steam else (
+        discovery.primary_root if discovery is not None else None
+    )
+    to_install = [r for r in tasks if not r["already_installed"]]
+    was_running = bool(is_steam_running())
+    if was_running and to_install:
+        closed = shutdown_steam(steam_root, timeout=args.shutdown_timeout)
+        payload["steam_closed"] = closed
+        if not closed.get("ok"):
+            payload["errors"].append(
+                "Не удалось закрыть Steam: " + str(closed.get("error") or "неизвестная ошибка")
+            )
+            return _finish_catalog_sync(args, payload, lines)
+
+    if to_install:
+        if args.offline and steam_root:
+            pref = set_steam_offline_preference(steam_root, True, backup_root=args.backup_dir)
+            payload["offline_preference"] = pref
+            if not pref.get("ok"):
+                payload["warnings"].append(
+                    "Не удалось включить автономный режим: " + str(pref.get("error") or "неизвестная ошибка")
+                )
+        for record in to_install:
+            app_id = record["app_id"]
+            installed = install_schema(record["_data"], record["path"], app_id, args.backup_dir)
+            if installed.get("ok"):
+                record["status"] = "installed"
+                record["ok"] = True
+                record["backup_id"] = str((installed.get("backup") or {}).get("backup_id", ""))
+            else:
+                record["status"] = "error"
+                record["errors"].extend(installed.get("errors") or ["установка не выполнена"])
+                payload["errors"].append(f"App ID {app_id}: " + "; ".join(installed.get("errors") or ["установка не выполнена"]))
+    for record in tasks:
+        if record["already_installed"]:
+            record["status"] = "already_installed"
+            record["ok"] = True
+
+    # Register every successful translation in the guard store (even if it was already in place).
+    for record in tasks:
+        if not record["ok"]:
+            continue
+        reg = _register_for_guard(record["app_id"], record["_data"], record["path"], payload["catalog_url"])
+        if reg:
+            payload["registered"].append(reg)
+        record.pop("_data", None)
+
+    if to_install and not args.no_relaunch and not payload["errors"]:
+        launch = launch_steam(steam_root, offline=bool(args.offline))
+        payload["launch"] = launch
+        payload["relaunch"] = bool(launch.get("ok"))
+        if launch.get("ok"):
+            payload["steam_started"] = wait_for_steam_started(timeout=args.launch_timeout)
+        else:
+            payload["warnings"].append(
+                "Steam не удалось запустить автоматически: " + str(launch.get("error") or "неизвестная ошибка")
+            )
+    if args.guard_autostart:
+        res = install_autostart(force_offline=bool(args.guard_force_offline))
+        payload["guard_autostart"] = res
+        if not res.get("ok"):
+            payload["warnings"].append(
+                "Не удалось добавить хранитель в автозапуск: " + str(res.get("error") or "неизвестная ошибка")
+            )
+
+    payload["ok"] = not payload["errors"]
+    for record in payload["results"]:
+        lines.append(_format_sync_line(record))
+    if payload["registered"]:
+        lines.append(f"Зарегистрировано в хранителе: {len(payload['registered'])}")
+    return _finish_catalog_sync(args, payload, lines)
+
+
+def _format_sync_line(record: dict[str, Any]) -> str:
+    label = {
+        "installed": "установлен",
+        "updated": "обновлён",
+        "already_installed": "уже установлен",
+        "would_install": "будет установлен",
+        "skipped": "пропущен",
+        "error": "ошибка",
+    }.get(record.get("status"), str(record.get("status")))
+    return f"  {record.get('app_id')}  {record.get('game')}: {label}" + (
+        f" (полей: {record.get('changed')})" if record.get("changed") else ""
+    ) + ("; ошибки: " + "; ".join(record.get("errors", [])) if record.get("errors") else "")
+
+
+def _finish_catalog_sync(args: argparse.Namespace, payload: dict[str, Any], lines: list[str]) -> int:
+    for record in payload.get("results", []):
+        record.pop("_data", None)
+    if getattr(args, "json", False):
+        _print_json(payload)
+        return 0 if payload.get("ok") else 1
+    if getattr(args, "quiet", False):
+        if not payload.get("ok"):
+            for err in payload.get("errors", []):
+                sys.stderr.write("Ошибка: " + str(err) + "\n")
+        return 0 if payload.get("ok") else 1
+    header = f"Синхронизация каталога ({payload.get('language')}): {'OK' if payload.get('ok') else 'ошибка'}"
+    if lines:
+        sys.stdout.write(header + "\n" + "\n".join(lines) + "\n")
+    return 0 if payload.get("ok") else 1
+
+
 def cmd_guard(args: argparse.Namespace) -> int:
     if args.install_autostart:
         result = install_autostart(force_offline=args.force_offline)
@@ -1540,6 +1745,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--guard-force-offline", action="store_true", help="в автозапуске хранителя включить форсированный офлайн Steam")
     p.add_argument("--quiet", action="store_true", help="тихий режим для установщика: ничего не печатать (кроме ошибок в stderr)")
     p.set_defaults(func=cmd_catalog_install)
+
+    # catalog-sync
+    p = add(
+        "catalog-sync",
+        "установить/обновить все доступные переводы каталога для установленных игр Steam за один запуск "
+        "(компаньон/установщик; --dry-run, --quiet, --guard-autostart)",
+    )
+    p.add_argument("--lang", default="russian", help="язык перевода (по умолчанию russian)")
+    p.add_argument("--catalog-url", help="URL index.json каталога")
+    p.add_argument("--cache-dir", help="папка кэша каталога")
+    p.add_argument("--refresh", action="store_true", help="загрузить каталог заново")
+    p.add_argument("--app-ids", help="только указанные App ID через запятую")
+    p.add_argument("--steam", help="путь к папке Steam")
+    p.add_argument("--backup-dir", help="папка резервных копий")
+    p.add_argument("--convert-legacy", action="store_true")
+    p.add_argument("--dry-run", action="store_true", help="только показать, что будет установлено")
+    p.add_argument("--offline", action="store_true", help="включить автономный режим Steam")
+    p.add_argument("--no-relaunch", action="store_true", help="не перезапускать Steam")
+    p.add_argument("--shutdown-timeout", type=float, default=45.0)
+    p.add_argument("--launch-timeout", type=float, default=30.0)
+    p.add_argument("--guard-autostart", action="store_true", help="добавить хранитель в автозапуск Windows")
+    p.add_argument("--guard-force-offline", action="store_true")
+    p.add_argument("--quiet", action="store_true", help="тихий режим (только ошибки в stderr)")
+    p.set_defaults(func=cmd_catalog_sync)
 
     # guard
     p = add(
