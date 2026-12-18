@@ -52,6 +52,13 @@ from ..formats import (
     load_translation_file,
     yaml_available,
 )
+from ..formats.pofmt import (
+    export_po_file,
+    import_po_file,
+    language_for_weblate_code,
+    weblate_code_for_language,
+)
+from ..formats.weblate_api import WeblateError, weblate_pull, weblate_push
 from ..localization.project import (
     FORMAT_NAME,
     LocalizationProject,
@@ -60,6 +67,7 @@ from ..localization.project import (
 from ..steam.autoinstall import auto_install, infer_steam_root
 from ..steam.control import (
     launch_steam,
+    restore_loginusers_backup,
     set_steam_offline_preference,
     shutdown_steam,
     wait_for_steam_started,
@@ -70,6 +78,7 @@ from ..steam.discovery import (
     resolve_schema_path,
 )
 from ..steam.guard import (
+    apply_stale_transfer,
     autostart_status,
     install_autostart,
     register_installed,
@@ -605,7 +614,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     payload["ok"] = bool(install_report.get("ok"))
     lines.extend(_format_install_lines(install_report))
     if payload["ok"]:
-        payload["registered"] = _register_for_guard(project.app_id, result.data, schema_path, args.translations)
+        payload["registered"] = _register_for_guard(project.app_id, result.data, schema_path, args.translations, original_bytes=original_bytes, target_language=project.target_language, source_language=project.source_language)
         lines.append("Перевод зарегистрирован в хранителе (будет восстанавливаться при перезаписи; см. achloc guard).")
     return _out(args, payload, lines)
 
@@ -656,7 +665,7 @@ def cmd_install(args: argparse.Namespace) -> int:
     payload["ok"] = bool(install_report.get("ok"))
     lines.extend(_format_install_lines(install_report))
     if payload["ok"]:
-        payload["registered"] = _register_for_guard(project.app_id, result.data, original_path, args.project)
+        payload["registered"] = _register_for_guard(project.app_id, result.data, original_path, args.project, original_bytes=original_bytes, target_language=project.target_language, source_language=project.source_language)
         lines.append("Перевод зарегистрирован в хранителе (будет восстанавливаться при перезаписи; см. achloc guard).")
     return _out(args, payload, lines)
 
@@ -708,6 +717,7 @@ def cmd_auto_install(args: argparse.Namespace) -> int:
         steam_root=steam_root,
         relaunch=not args.no_relaunch,
         offline=bool(getattr(args, "offline", False)),
+        account=getattr(args, "account", None),
         guard_seconds=args.guard_seconds,
         shutdown_timeout=args.shutdown_timeout,
         launch_timeout=args.launch_timeout,
@@ -717,11 +727,78 @@ def cmd_auto_install(args: argparse.Namespace) -> int:
     payload["ok"] = bool(auto_report.get("ok"))
     lines.extend(_format_auto_install_lines(auto_report))
     if payload["ok"]:
-        payload["registered"] = _register_for_guard(project.app_id, result.data, original_path, args.project)
+        payload["registered"] = _register_for_guard(project.app_id, result.data, original_path, args.project, original_bytes=original_bytes, target_language=project.target_language, source_language=project.source_language)
         lines.append(
             "Перевод зарегистрирован в хранителе (хранитель восстанавливает перевод при перезаписи; "
             "форсированный автономный режим — опция --force-offline, см. achloc guard)."
         )
+    return _out(args, payload, lines)
+
+
+def cmd_weblate_pull(args: argparse.Namespace) -> int:
+    url = args.url or os.environ.get("WEBLATE_URL") or ""
+    text = weblate_pull(url, args.project_slug, args.component_slug, args.lang, token=None)
+    out = os.path.abspath(args.output)
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    payload = {"ok": True, "command": "weblate-pull", "output": out, "language": args.lang, "bytes": len(text.encode("utf-8"))}
+    return _out(args, payload, [f"PO скачан из Weblate: {out} ({payload['bytes']} байт)"])
+
+
+def cmd_weblate_push(args: argparse.Namespace) -> int:
+    url = args.url or os.environ.get("WEBLATE_URL") or ""
+    text = open(args.po_file, "r", encoding="utf-8-sig").read()
+    result = weblate_push(
+        url,
+        args.project_slug,
+        args.component_slug,
+        args.lang,
+        text,
+        token=None,
+        filename=os.path.basename(args.po_file),
+        method=args.upload_method,
+    )
+    payload = {"ok": True, "command": "weblate-push", "language": args.lang, "result": result}
+    return _out(args, payload, [f"PO загружен в Weblate (метод {args.upload_method}); HTTP {result.get('status')}"])
+
+
+def cmd_weblate_export(args: argparse.Namespace) -> int:
+    project = _load_project(args.project)
+    stats = export_po_file(project, args.output, weblate_language=args.weblate_language)
+    payload = {"ok": True, "command": "weblate-export", "project": os.path.abspath(args.project), **stats}
+    lines = [
+        f"PO для Weblate сохранён: {stats['path']}",
+        f"  Игра: {project.gamename} (App ID {project.app_id})",
+        f"  Языки: {project.source_language} → {project.target_language} (Weblate: {stats['weblate_language']})",
+        f"  Строк: {stats['entries']}; пропущено пустых исходников: {stats['skipped_empty_source']}; legacy: {stats['skipped_legacy']}",
+    ]
+    return _out(args, payload, lines)
+
+
+def cmd_weblate_import(args: argparse.Namespace) -> int:
+    project = _load_project(args.project)
+    report = import_po_file(project, args.po_file, dry_run=args.dry_run, force_language=args.force_language)
+    if report.ok and not args.dry_run and report.applied > 0:
+        project.save(args.project)
+    payload = {
+        "ok": bool(report.ok),
+        "command": "weblate-import",
+        "project": os.path.abspath(args.project),
+        "file": os.path.abspath(args.po_file),
+        "dry_run": bool(args.dry_run),
+        "report": report.to_dict(),
+    }
+    lines = [
+        f"Импорт PO {'(dry-run) ' if args.dry_run else ''}: {'OK' if report.ok else 'ошибка'}",
+        f"  Строк: {report.rows_total}; применено: {report.applied}; без изменений: {report.unchanged}; "
+        f"пустых: {report.skipped_empty}; неизвестных ID: {len(report.unknown)}; "
+        f"расхождений исходника: {len(report.original_mismatches)}",
+    ]
+    for warning in report.warnings:
+        lines.append("Предупреждение: " + warning)
+    for error in report.errors:
+        lines.append("Ошибка: " + error)
     return _out(args, payload, lines)
 
 
@@ -934,6 +1011,7 @@ def cmd_catalog_install(args: argparse.Namespace) -> int:
         steam_root=steam_root,
         relaunch=not args.no_relaunch,
         offline=bool(args.offline),
+        account=getattr(args, "account", None),
         guard_seconds=args.guard_seconds,
         shutdown_timeout=args.shutdown_timeout,
         launch_timeout=args.launch_timeout,
@@ -943,7 +1021,7 @@ def cmd_catalog_install(args: argparse.Namespace) -> int:
     payload["auto"] = auto_report
     payload["ok"] = bool(auto_report.get("ok"))
     if payload["ok"]:
-        payload["registered"] = _register_for_guard(app_id, result.data, original_path, source_label)
+        payload["registered"] = _register_for_guard(app_id, result.data, original_path, source_label, original_bytes=original_bytes, target_language=translation.get("language"), source_language=translation.get("source_language", "english"))
         if args.guard_autostart:
             res = install_autostart(force_offline=bool(args.guard_force_offline))
             payload["guard_autostart"] = res
@@ -970,10 +1048,27 @@ def _finish_catalog_install(args: argparse.Namespace, payload: dict[str, Any], l
     return 0 if payload.get("ok") else 1
 
 
-def _register_for_guard(app_id: str, built_bytes: bytes, target_path: str, source: str = "") -> Optional[dict[str, Any]]:
-    """Store the installed translation for the guard; never fail the main command."""
+def _register_for_guard(
+    app_id: str,
+    built_bytes: bytes,
+    target_path: str,
+    source: str = "",
+    *,
+    original_bytes: Optional[bytes] = None,
+    target_language: Optional[str] = None,
+    source_language: str = "english",
+) -> Optional[dict[str, Any]]:
+    """Store the installed translation and baseline for the guard; never fail the main command."""
     try:
-        return register_installed(app_id, built_bytes, target_path, source=source)
+        return register_installed(
+            app_id,
+            built_bytes,
+            target_path,
+            source=source,
+            original_bytes=original_bytes,
+            target_language=target_language,
+            source_language=source_language,
+        )
     except (OSError, ValueError):
         return None
 
@@ -1060,6 +1155,8 @@ def cmd_catalog_sync(args: argparse.Namespace) -> int:
             continue
         record["already_installed"] = sha256_bytes(build.data) == sha256_bytes(original_bytes)
         record["_data"] = build.data
+        record["_original"] = original_bytes
+        record["_translation"] = translation
         tasks.append(record)
 
     if args.dry_run:
@@ -1087,7 +1184,7 @@ def cmd_catalog_sync(args: argparse.Namespace) -> int:
 
     if to_install:
         if args.offline and steam_root:
-            pref = set_steam_offline_preference(steam_root, True, backup_root=args.backup_dir)
+            pref = set_steam_offline_preference(steam_root, True, backup_root=args.backup_dir, account=getattr(args, "account", None))
             payload["offline_preference"] = pref
             if not pref.get("ok"):
                 payload["warnings"].append(
@@ -1113,10 +1210,21 @@ def cmd_catalog_sync(args: argparse.Namespace) -> int:
     for record in tasks:
         if not record["ok"]:
             continue
-        reg = _register_for_guard(record["app_id"], record["_data"], record["path"], payload["catalog_url"])
+        tr = record.get("_translation") or {}
+        reg = _register_for_guard(
+            record["app_id"],
+            record["_data"],
+            record["path"],
+            payload["catalog_url"],
+            original_bytes=record.get("_original"),
+            target_language=tr.get("language") or record.get("language"),
+            source_language=tr.get("source_language", "english"),
+        )
         if reg:
             payload["registered"].append(reg)
         record.pop("_data", None)
+        record.pop("_original", None)
+        record.pop("_translation", None)
 
     if to_install and not args.no_relaunch and not payload["errors"]:
         launch = launch_steam(steam_root, offline=bool(args.offline))
@@ -1161,6 +1269,8 @@ def _format_sync_line(record: dict[str, Any]) -> str:
 def _finish_catalog_sync(args: argparse.Namespace, payload: dict[str, Any], lines: list[str]) -> int:
     for record in payload.get("results", []):
         record.pop("_data", None)
+        record.pop("_original", None)
+        record.pop("_translation", None)
     if getattr(args, "json", False):
         _print_json(payload)
         return 0 if payload.get("ok") else 1
@@ -1176,6 +1286,44 @@ def _finish_catalog_sync(args: argparse.Namespace, payload: dict[str, Any], line
 
 
 def cmd_guard(args: argparse.Namespace) -> int:
+    if getattr(args, "apply_transfer", None):
+        result = apply_stale_transfer(
+            str(args.apply_transfer),
+            store_root=args.store_root,
+            backup_root=args.backup_dir,
+            steam_root=args.steam,
+        )
+        payload = {"ok": bool(result.get("ok")), "command": "guard", "action": "apply-transfer", "result": result}
+        if result.get("ok"):
+            lines = [
+                f"Безопасный перенос перевода для App ID {args.apply_transfer} установлен и проверен.",
+                "  Файл: " + str(result.get("target_path", "")),
+                "  Резервная копия новой схемы: "
+                + str(((result.get("install") or {}).get("backup") or {}).get("backup_id", "—")),
+            ]
+        else:
+            lines = ["Перенос перевода НЕ применён:"]
+            lines.extend("  Ошибка: " + str(e) for e in result.get("errors", []))
+        return _out(args, payload, lines)
+    if getattr(args, "restore_loginusers", None):
+        if args.steam:
+            steam_root = os.path.abspath(args.steam)
+        else:
+            discovery = _make_discovery(None)
+            steam_root = discovery.primary_root if discovery is not None else None
+        if not steam_root:
+            raise CliError("Не удалось определить папку Steam; укажите --steam")
+        result = restore_loginusers_backup(steam_root, args.restore_loginusers)
+        payload = {"ok": bool(result.get("ok")), "command": "guard", "action": "restore-loginusers", "result": result}
+        if result.get("ok"):
+            lines = [
+                "loginusers.vdf восстановлен из резервной копии:",
+                "  " + str(result.get("file", "")),
+                "  SHA-256: " + str(result.get("sha256", "")),
+            ]
+        else:
+            lines = ["Не удалось восстановить loginusers.vdf: " + str(result.get("error", "неизвестная ошибка"))]
+        return _out(args, payload, lines)
     if args.install_autostart:
         result = install_autostart(force_offline=args.force_offline)
         payload = {"ok": bool(result.get("ok")), "command": "guard", "action": "install-autostart", "result": result}
@@ -1224,6 +1372,15 @@ def cmd_guard(args: argparse.Namespace) -> int:
                 sys.stdout.write(f"[{result.get('timestamp')}] Автономный режим Steam включён для следующего запуска ({event.get('steam_root')})\n")
             elif kind == "missing_target":
                 sys.stdout.write(f"[{result.get('timestamp')}] Файл схемы для App ID {event.get('app_id')} не найден — пропущено\n")
+            elif kind == "stale_schema":
+                sys.stdout.write(
+                    f"[{result.get('timestamp')}] App ID {event.get('app_id')}: схема изменилась — старый перевод НЕ восстановлен. "
+                    f"Отчёт: {event.get('report_path')}; предложение: {event.get('proposed_path') or '—'}\n"
+                )
+            elif kind == "unreadable_schema":
+                sys.stdout.write(
+                    f"[{result.get('timestamp')}] App ID {event.get('app_id')}: файл схемы не разбирается — оставлен без изменений\n"
+                )
         for error in result.get("errors", []):
             sys.stdout.write(f"[{result.get('timestamp')}] Ошибка: {error}\n")
         if result.get("events") or result.get("errors"):
@@ -1234,6 +1391,7 @@ def cmd_guard(args: argparse.Namespace) -> int:
         max_cycles=args.max_cycles,
         interval=args.interval,
         force_offline=args.force_offline,
+        account=getattr(args, "account", None),
         store_root=args.store_root,
         backup_root=args.backup_dir,
         steam_root=args.steam,
@@ -1252,6 +1410,13 @@ def cmd_guard(args: argparse.Namespace) -> int:
             lines.append(f"  Автономный режим Steam включён (следующий запуск будет офлайн): {event.get('steam_root')}")
         elif event.get("type") == "missing_target":
             lines.append(f"  App ID {event.get('app_id')}: файл схемы не найден")
+        elif event.get("type") == "stale_schema":
+            lines.append(
+                f"  App ID {event.get('app_id')}: схема изменилась — старый перевод не восстановлен; "
+                f"отчёт: {event.get('report_path')}; перенос: {event.get('proposed_path') or '—'}"
+            )
+        elif event.get("type") == "unreadable_schema":
+            lines.append(f"  App ID {event.get('app_id')}: файл схемы не разбирается — оставлен без изменений")
     for error in result.get("errors", []):
         lines.append("  Ошибка: " + str(error))
     return _out(args, payload, lines)
@@ -1692,6 +1857,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--convert-legacy", action="store_true")
     p.add_argument("--no-relaunch", action="store_true", help="не перезапускать Steam (только закрыть и установить)")
     p.add_argument("--offline", action="store_true", help="включить автономный режим Steam (WantsOfflineMode=1 в loginusers.vdf) и запустить с -offlinemode; по умолчанию Steam запускается онлайн, а перевод защищает сторож")
+    p.add_argument("--account", help="SteamID64, AccountName или PersonaName аккаунта для --offline (по умолчанию — MostRecent=1, если он один)")
     p.add_argument("--guard-seconds", type=float, default=30.0, help="сколько секунд следить за схемой после запуска Steam (по умолчанию 30)")
     p.add_argument("--shutdown-timeout", type=float, default=45.0, help="сколько секунд ждать закрытия Steam (по умолчанию 45)")
     p.add_argument("--launch-timeout", type=float, default=30.0, help="сколько секунд ждать появления процесса Steam (по умолчанию 30)")
@@ -1737,6 +1903,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", help="только собрать .bin в файл, не устанавливать в Steam")
     p.add_argument("--no-relaunch", action="store_true", help="не перезапускать Steam после установки")
     p.add_argument("--offline", action="store_true", help="включить автономный режим Steam (WantsOfflineMode=1) и запустить с -offlinemode")
+    p.add_argument("--account", help="аккаунт Steam для --offline (по умолчанию MostRecent=1)")
     p.add_argument("--guard-seconds", type=float, default=30.0)
     p.add_argument("--shutdown-timeout", type=float, default=45.0)
     p.add_argument("--launch-timeout", type=float, default=30.0)
@@ -1762,6 +1929,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--convert-legacy", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="только показать, что будет установлено")
     p.add_argument("--offline", action="store_true", help="включить автономный режим Steam")
+    p.add_argument("--account", help="аккаунт Steam для --offline (по умолчанию MostRecent=1)")
     p.add_argument("--no-relaunch", action="store_true", help="не перезапускать Steam")
     p.add_argument("--shutdown-timeout", type=float, default=45.0)
     p.add_argument("--launch-timeout", type=float, default=30.0)
@@ -1783,11 +1951,48 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-force-offline", dest="force_offline", action="store_false", help="не трогать автономный режим Steam, только восстанавливать переводы (режим по умолчанию)")
     p.add_argument("--store-root", help="папка с зарегистрированными переводами (по умолчанию %%LOCALAPPDATA%%\\AchLocalizer\\installed)")
     p.add_argument("--backup-dir", help="папка резервных копий (в т.ч. loginusers.vdf)")
+    p.add_argument("--account", help="SteamID64, AccountName или PersonaName для форсированного офлайна (по умолчанию — MostRecent=1)")
+    p.add_argument("--restore-loginusers", metavar="BACKUP_VDF", help="восстановить loginusers.vdf из резервной копии и выйти")
+    p.add_argument("--apply-transfer", metavar="APP_ID", help="применить безопасно перенесённый перевод (proposed.bin) после обновления схемы и выйти")
     p.add_argument("--steam", help="путь к папке Steam")
     p.add_argument("--install-autostart", action="store_true", help="прописать хранитель в автозапуск Windows (HKCU Run)")
     p.add_argument("--remove-autostart", action="store_true", help="убрать хранитель из автозапуска Windows")
     p.add_argument("--autostart-status", action="store_true", help="показать, установлен ли автозапуск хранителя")
     p.set_defaults(func=cmd_guard)
+
+    # weblate-export
+    p = add("weblate-export", "экспортировать проект в Gettext PO со стабильными msgctxt-ID для Weblate")
+    p.add_argument("project", help="файл проекта (JSON)")
+    p.add_argument("-o", "--output", required=True, help="выходной .po файл")
+    p.add_argument("--weblate-language", help="код языка Weblate (по умолчанию определяется из языка проекта: russian → ru)")
+    p.set_defaults(func=cmd_weblate_export)
+
+    # weblate-import
+    p = add("weblate-import", "импортировать переводы из PO-файла Weblate в проект по стабильным ID")
+    p.add_argument("project", help="файл проекта (JSON)")
+    p.add_argument("po_file", help="PO-файл, полученный из Weblate")
+    p.add_argument("--dry-run", action="store_true", help="только показать результат, не сохранять проект")
+    p.add_argument("--force-language", action="store_true", help="игнорировать несовпадение языка PO и проекта")
+    p.set_defaults(func=cmd_weblate_import)
+
+    # weblate-pull
+    p = add("weblate-pull", "скачать PO-файл перевода из Weblate API (токен из WEBLATE_TOKEN)")
+    p.add_argument("project_slug", help="slug проекта Weblate")
+    p.add_argument("component_slug", help="slug компонента Weblate")
+    p.add_argument("--lang", required=True, help="код языка Weblate (ru, de, uk, ...)")
+    p.add_argument("-o", "--output", required=True, help="куда сохранить .po")
+    p.add_argument("--url", help="базовый URL Weblate (или WEBLATE_URL)")
+    p.set_defaults(func=cmd_weblate_pull)
+
+    # weblate-push
+    p = add("weblate-push", "загрузить PO-файл в Weblate API (токен из WEBLATE_TOKEN)")
+    p.add_argument("project_slug", help="slug проекта Weblate")
+    p.add_argument("component_slug", help="slug компонента Weblate")
+    p.add_argument("po_file", help="PO-файл для загрузки")
+    p.add_argument("--lang", required=True, help="код языка Weblate (ru, de, uk, ...)")
+    p.add_argument("--upload-method", default="translate", choices=["translate", "replace", "add", "suggest", "approve"], help="метод загрузки Weblate (по умолчанию translate — без удаления переводов)")
+    p.add_argument("--url", help="базовый URL Weblate (или WEBLATE_URL)")
+    p.set_defaults(func=cmd_weblate_push)
 
     # backups
     p = add("backups", "показать резервные копии схем")
@@ -1846,7 +2051,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     command = getattr(args, "command", "?")
     try:
         return int(args.func(args))
-    except (CliError, TranslationFormatError, BackupError, KVParseError, SteamNotFoundError, FileNotFoundError, ValueError, OSError) as exc:
+    except (CliError, TranslationFormatError, BackupError, KVParseError, SteamNotFoundError, FileNotFoundError, ValueError, OSError, WeblateError) as exc:
         return _fail(args, command, str(exc))
     except KeyboardInterrupt:
         return 130

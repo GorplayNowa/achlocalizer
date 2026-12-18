@@ -1,0 +1,13 @@
+{
+  "name": "Here Comes Niko! achievements",
+  "slug": "here-comes-niko-925950",
+  "file_format": "po",
+  "filemask": "po/*.po",
+  "template": "po/messages.pot",
+  "source_language": "en",
+  "new_lang": "add",
+  "repo": "https://github.com/GorplayNowa/achlocalizer-translations-example",
+  "branch": "main",
+  "push_on_commit": true,
+  "merge_style": "rebase"
+}

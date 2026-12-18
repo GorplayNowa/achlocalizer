@@ -2565,12 +2565,21 @@ class MainWindow(QMainWindow):
         if data is None:
             return out
         app_id = self.project.app_id
+        try:
+            original_bytes = self._read_original_bytes()
+        except Exception:  # noqa: BLE001
+            original_bytes = None
         installed = install_schema(data, self.schema_path, app_id, self.backup_root)
         out["install"] = installed
         out["ok"] = bool(installed.get("ok"))
         if out["ok"]:
             try:
-                out["registered"] = register_installed(app_id, data, self.schema_path, source=self.project_path or "")
+                out["registered"] = register_installed(
+                    app_id, data, self.schema_path, source=self.project_path or "",
+                    original_bytes=original_bytes,
+                    target_language=self.project.target_language,
+                    source_language=self.project.source_language,
+                )
             except (OSError, ValueError):
                 out["registered"] = None
             self._adopt_installed_schema()
@@ -2602,6 +2611,10 @@ class MainWindow(QMainWindow):
         out: dict[str, Any] = {"ok": False, "build": report, "auto": None}
         if data is None:
             return out
+        try:
+            original_bytes = self._read_original_bytes()
+        except Exception:  # noqa: BLE001
+            original_bytes = None
         steam_root = self.discovery.primary_root if self.discovery is not None else None
         auto = auto_install(
             data,
@@ -2621,7 +2634,12 @@ class MainWindow(QMainWindow):
         out["ok"] = bool(auto.get("ok"))
         if out["ok"]:
             try:
-                out["registered"] = register_installed(app_id, data, self.schema_path, source=self.project_path or "")
+                out["registered"] = register_installed(
+                    app_id, data, self.schema_path, source=self.project_path or "",
+                    original_bytes=original_bytes,
+                    target_language=self.project.target_language,
+                    source_language=self.project.source_language,
+                )
             except (OSError, ValueError):
                 out["registered"] = None
             self._adopt_installed_schema()

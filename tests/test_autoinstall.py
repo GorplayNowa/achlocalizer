@@ -443,12 +443,14 @@ def test_set_steam_offline_preference_patches_both_fields_and_backs_up(tmp_path)
         '\t"76561198000000001"\r\n\t{\r\n\t\t{\r\n'
         '\t\t\t"AccountName"\t\t"first"\r\n'
         '\t\t\t"RememberPassword"\t\t"1"\r\n'
+        '\t\t\t"MostRecent"\t\t"1"\r\n'
         '\t\t\t"WantsOfflineMode"\t\t"0"\r\n'
         '\t\t\t"SkipOfflineModeWarning"\t\t"0"\r\n'
         '\t\t\t"AutoLogin"\t\t"1"\r\n\t\t}\r\n\t}\r\n'
         '\t"76561198000000002"\r\n\t{\r\n\t\t{\r\n'
         '\t\t\t"AccountName"\t\t"second"\r\n'
         '\t\t\t"RememberPassword"\t\t"1"\r\n'
+        '\t\t\t"MostRecent"\t\t"0"\r\n'
         '\t\t\t"WantsOfflineMode"\t\t"0"\r\n'
         '\t\t\t"SkipOfflineModeWarning"\t\t"0"\r\n'
         '\t\t\t"AutoLogin"\t\t"0"\r\n\t\t}\r\n\t}\r\n'
@@ -461,22 +463,39 @@ def test_set_steam_offline_preference_patches_both_fields_and_backs_up(tmp_path)
     )
     assert rep["ok"] is True, rep
     assert rep["changed"] == 2 and rep["fields"] == 2
+    assert rep["account"] == "76561198000000001" and rep["account_name"] == "first"
     assert rep["backup_path"].endswith(os.path.join("steam-config", "loginusers-20261218-070000.vdf"))
     assert open(rep["backup_path"], "rb").read() == original.encode("utf-8")
     text = loginusers.read_bytes().decode("utf-8")
-    assert text.count('"WantsOfflineMode"\t\t"1"') == 2
-    assert text.count('"SkipOfflineModeWarning"\t\t"1"') == 2
-    assert '"WantsOfflineMode"\t\t"0"' not in text
+    # only the selected (MostRecent=1) account is changed; the second account stays untouched
+    assert text.count('"WantsOfflineMode"\t\t"1"') == 1
+    assert text.count('"SkipOfflineModeWarning"\t\t"1"') == 1
+    assert text.count('"WantsOfflineMode"\t\t"0"') == 1
+    first_block = text.split('"76561198000000002"')[0]
+    second_block = '"76561198000000002"' + text.split('"76561198000000002"')[1]
+    assert '"WantsOfflineMode"\t\t"1"' in first_block and '"SkipOfflineModeWarning"\t\t"1"' in first_block
+    assert '"WantsOfflineMode"\t\t"0"' in second_block and '"SkipOfflineModeWarning"\t\t"0"' in second_block
+    assert original.split('"76561198000000002"')[1] == text.split('"76561198000000002"')[1]  # second account byte-identical
     assert '\r\n' in text  # CRLF preserved
     assert '"AccountName"\t\t"first"' in text and '"AutoLogin"\t\t"1"' in text
     # second call: already enabled -> no change, no new backup needed
     rep2 = control.set_steam_offline_preference(str(root), True, backup_root=str(backup_root), timestamp="20261218-070001")
     assert rep2["ok"] is True and rep2["changed"] == 0 and rep2["backup_path"] == ""
-    # disabling sets both fields back to 0
+    # explicit account selection changes only the chosen account
+    rep_second = control.set_steam_offline_preference(str(root), True, account="second", backup_root=str(backup_root), timestamp="20261218-070003")
+    assert rep_second["ok"] is True and rep_second["account"] == "76561198000000002"
+    text_second = loginusers.read_bytes().decode("utf-8")
+    assert text_second.count('"WantsOfflineMode"\t\t"1"') == 2
+    # disabling for the selected account sets only its fields back to 0
     rep3 = control.set_steam_offline_preference(str(root), False, backup_root=str(backup_root), timestamp="20261218-070002")
     assert rep3["ok"] is True and rep3["changed"] == 2
     text3 = loginusers.read_bytes().decode("utf-8")
-    assert text3.count('"WantsOfflineMode"\t\t"0"') == 2 and '"WantsOfflineMode"\t\t"1"' not in text3
+    first_block3 = text3.split('"76561198000000002"')[0]
+    assert '"WantsOfflineMode"\t\t"0"' in first_block3 and '"WantsOfflineMode"\t\t"1"' not in first_block3
+    # restore original loginusers.vdf from backup
+    restored = control.restore_loginusers_backup(str(root), rep["backup_path"])
+    assert restored["ok"] is True
+    assert loginusers.read_bytes() == original.encode("utf-8")
 
 
 def test_set_steam_offline_preference_inserts_missing_fields_and_handles_errors(tmp_path):
@@ -490,7 +509,7 @@ def test_set_steam_offline_preference_inserts_missing_fields_and_handles_errors(
         newline="",
     )
     rep = control.set_steam_offline_preference(str(root), True, backup_root=str(tmp_path / "bk"))
-    assert rep["ok"] is True and rep["changed"] == 1
+    assert rep["ok"] is True and rep["changed"] == 2
     text = loginusers.read_text(encoding="utf-8")
     assert '"WantsOfflineMode"\t\t"1"' in text and '"SkipOfflineModeWarning"\t\t"1"' in text
     assert os.path.isfile(rep["backup_path"])
@@ -501,7 +520,34 @@ def test_set_steam_offline_preference_inserts_missing_fields_and_handles_errors(
     assert control.set_steam_offline_preference(None, True)["ok"] is False
     (root / "config" / "loginusers.vdf").write_text('"users" { }\n', encoding="utf-8")
     rep3 = control.set_steam_offline_preference(str(root), True, backup_root=str(tmp_path / "bk"))
-    assert rep3["ok"] is False and "не найдены поля" in rep3["error"]
+    assert rep3["ok"] is False and ("не найдено ни одного аккаунта" in rep3["error"] or "не найдены поля" in rep3["error"])
+
+
+def test_set_steam_offline_preference_ambiguous_account_is_not_modified(tmp_path):
+    root = tmp_path / "Steam"
+    (root / "config").mkdir(parents=True)
+    loginusers = root / "config" / "loginusers.vdf"
+    original = (
+        '"users"\n{\n'
+        '\t"76561198000000001"\n\t{\n\t\t{\n\t\t\t"AccountName"\t\t"first"\n\t\t\t"RememberPassword"\t\t"1"\n\t\t}\n\t}\n'
+        '\t"76561198000000002"\n\t{\n\t\t{\n\t\t\t"AccountName"\t\t"second"\n\t\t\t"RememberPassword"\t\t"1"\n\t\t}\n\t}\n'
+        '}\n'
+    )
+    loginusers.write_text(original, encoding="utf-8", newline="")
+    rep = control.set_steam_offline_preference(str(root), True, backup_root=str(tmp_path / "bk"))
+    assert rep["ok"] is False and "несколько аккаунтов" in rep["error"].lower()
+    assert rep["backup_path"] == ""
+    assert loginusers.read_text(encoding="utf-8") == original
+    # selecting a missing account -> refusal
+    rep_missing = control.set_steam_offline_preference(str(root), True, account="nobody", backup_root=str(tmp_path / "bk"))
+    assert rep_missing["ok"] is False and "не найден" in rep_missing["error"].lower()
+    assert loginusers.read_text(encoding="utf-8") == original
+    # explicit selection works and inserts missing fields into that account only
+    rep_second = control.set_steam_offline_preference(str(root), True, account="76561198000000002", backup_root=str(tmp_path / "bk"))
+    assert rep_second["ok"] is True and rep_second["changed"] == 2
+    text = loginusers.read_text(encoding="utf-8")
+    first_block = text.split('"76561198000000002"')[0]
+    assert "WantsOfflineMode" not in first_block  # first account untouched
 
 
 def test_auto_install_accepts_already_installed_translation(

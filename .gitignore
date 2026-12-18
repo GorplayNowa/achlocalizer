@@ -19,3 +19,4 @@ TASK.md
 *.log
 .idea/
 .vscode/
+release/

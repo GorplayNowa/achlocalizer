@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Tests must pass before release
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest
+      - name: Build Windows executables
+        run: powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
+      - name: Verify frozen executables without Python
+        env:
+          QT_QPA_PLATFORM: offscreen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\dist\achloc\achloc.exe --version
+          .\dist\achloc\achloc.exe validate examples\synthetic\UserGameStatsSchema_999001_ru.bin
+          $env:ACHLOC_INSTALLED_DIR = Join-Path $env:RUNNER_TEMP "guard_installed"
+          $env:ACHLOC_GUARD_LOG = Join-Path $env:RUNNER_TEMP "guard.log"
+          $p = Start-Process -FilePath "dist\AchLocalizer-Guard\AchLocalizer-Guard.exe" -ArgumentList "--once","--no-force-offline" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Guard frozen smoke failed: $($p.ExitCode)" }
+          $g = Start-Process -FilePath "dist\AchLocalizer\AchLocalizer.exe" -ArgumentList "--smoke-test","examples\synthetic\UserGameStatsSchema_999001.bin" -Wait -PassThru -NoNewWindow
+          if ($g.ExitCode -ne 0) { throw "GUI frozen smoke failed: $($g.ExitCode)" }
+          Write-Host "Frozen CLI/GUI/Guard smoke tests passed"
+      - name: Package release archives and SHA256SUMS
+        run: powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 -Tag "${{ github.ref_name }}"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $assets = Get-ChildItem release -File | ForEach-Object { $_.FullName }
+          if (-not $assets) { throw "No release assets produced" }
+          gh release create $tag @assets --title "AchLocalizer $tag" --notes-file docs/release-notes.md --verify-tag

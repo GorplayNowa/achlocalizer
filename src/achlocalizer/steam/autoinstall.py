@@ -63,6 +63,7 @@ def auto_install(
     steam_root: Optional[str] = None,
     relaunch: bool = True,
     offline: bool = False,
+    account: Optional[str] = None,
     guard_seconds: float = DEFAULT_GUARD_SECONDS,
     shutdown_timeout: float = 45.0,
     launch_timeout: float = 30.0,
@@ -146,7 +147,7 @@ def auto_install(
     # By default Steam stays online and the guard protects the file instead.
     if offline and root:
         step("Включаем автономный режим Steam в loginusers.vdf (WantsOfflineMode=1, SkipOfflineModeWarning=1)…")
-        preference = set_steam_offline_preference(root, True, backup_root=backup_root)
+        preference = set_steam_offline_preference(root, True, backup_root=backup_root, account=account)
         report["offline_preference"] = preference
         if not preference.get("ok"):
             report["warnings"].append(

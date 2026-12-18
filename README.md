@@ -2,6 +2,8 @@
 
 
 Репозитории проекта: [achlocalizer](https://github.com/GorplayNowa/achlocalizer) · [achlocalizer-catalog](https://github.com/GorplayNowa/achlocalizer-catalog) · [achlocalizer-integrations](https://github.com/GorplayNowa/achlocalizer-integrations). Каталог на GitHub Pages: <https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json>.
+
+**Скачать:** [GitHub Releases](https://github.com/GorplayNowa/achlocalizer/releases) (GUI, CLI, Guard, документация; Windows x64, без Python). Сборки не подписаны — проверяйте `SHA256SUMS.txt`.
 Кроссплатформенный (в первую очередь Windows) инструмент с **графическим интерфейсом** и **командной строкой** для локализации достижений Steam: читает бинарные схемы `UserGameStatsSchema_<App ID>.bin`, показывает достижения и их переводы, позволяет переводить названия и описания (русский язык — полноценный язык перевода наравне с остальными), собирает изменённую схему без потерь, проверяет результат перечитыванием и устанавливает его в Steam с резервной копией и возможностью полного восстановления.
 
 Реализация полностью собственная: парсер/сборщик бинарного формата Valve KeyValues, модель достижений, форматы CSV/JSON/YAML, GUI и CLI написаны с нуля. Код референсных проектов не копировался (см. [docs/research.md](docs/research.md)).
@@ -22,6 +24,7 @@
 - **Автоустановка в Steam и хранитель.** `achloc auto-install <project.json>` или кнопка «Установить в Steam…»: инструмент закрывает Steam (`steam.exe -shutdown`), устанавливает перевод с резервной копией и проверкой, запускает Steam и 30 секунд следит за файлом, повторно применяя перевод, если Steam его затёр. По умолчанию **Steam остаётся онлайн**, а перевод защищает хранитель (`achloc guard`, ставится в автозапуск Windows): он восстанавливает схему после перезаписи. Опция `--offline` (или флажок в GUI / `--force-offline` у хранителя) включает гарантированный автономный режим Steam через `WantsOfflineMode=1` в `config\loginusers.vdf` с резервной копией файла. Установка принимает уже установленный перевод и всё равно перезапускает Steam/сторож. Подробно — [docs/auto-install.md](docs/auto-install.md) и [docs/guard.md](docs/guard.md).
 - **Безопасность каталога.** Релизный каталог (`release`-ветка) публикуется только после ревью и подписывается Ed25519-ключом в CI; клиенты (`CatalogClient`, расширение, плагин Millennium) проверяют подпись `index.json.sig` и SHA-256 каждого перевода. Валидатор блокирует HTML/скрипты, опасные URI, управляющие/невидимые/bidi-символы и чрезмерно длинные строки; комьюнити-ветка `community` не влияет на релиз. Подробнее — [docs/catalog.md](docs/catalog.md).
 - **Общий каталог переводов и расширение браузера.** `achloc catalog-bundle` собирает исходный перевод JSON для общего каталога на GitHub Pages, `catalog-index` валидирует и строит `index.json`, `catalog-install` ставит перевод из каталога или локального файла (в том числе в тихом режиме `--quiet` для установщика локализации), `catalog-sync` за один запуск устанавливает/обновляет все доступные переводы каталога для установленных игр и регистрирует их в хранителе (компаньон/установщик; `--dry-run`, `--quiet`, `--guard-autostart`). Расширение браузера (Chrome/Edge/Firefox, Manifest V3) показывает переводы на страницах достижений Steam Community по `api_name`, не меняя файлы Steam. Репозитории: `achlocalizer-catalog`, `achlocalizer-integrations`. Подробно — [docs/catalog.md](docs/catalog.md).
+- **Weblate.** `achloc weblate-export` / `weblate-import` (Gettext PO со стабильными `msgctxt`, `achievement/<KEY>/title|description`, `group/<ID>/title`), `weblate-pull`/`weblate-push` через API с токеном только из `WEBLATE_TOKEN`. Подробнее — [docs/weblate.md](docs/weblate.md).
 - **Пакетная автоматизация.** `batch-extract` (много игр → файлы для переводчиков + `batch_summary.json`), `batch-build` (папка проектов → папка готовых `.bin` + сводка), `apply` в один шаг, `--json` у каждой команды CLI для машинной обработки. Нет жёсткой привязки ни к Weblate, ни к какому-либо AI-провайдеру.
 
 ## Установка и запуск
@@ -139,14 +142,14 @@ core/backup.py — резервная копия → атомарная запи
 ## Тесты
 
 ```powershell
-python -m pytest                      # быстрый набор: 151 тест, ~10 с
+python -m pytest                      # быстрый набор: 164 теста, ~12 с
 $env:ACHLOC_TEST_FULL_CORPUS="1"; python -m pytest tests/test_real_corpus.py -s   # все 1254 реальные схемы, ~12 с
 python scripts/verify_corpus.py       # то же отдельным скриптом (только чтение)
 ```
 
 Результаты на машине разработки (2026-12-18, Python 3.12.10, Windows):
 
-- быстрый набор: **151 passed, 1 skipped** (пропускается опциональный полный прогон по корпусу);
+- быстрый набор: **164 passed, 1 skipped** (165 тестов; пропускается опциональный полный прогон по корпусу);
 - полный корпус реальных схем Steam: **1254 файла, 1254/1254 побайтово без потерь**, 1216 файлов с достижениями (100 802 достижения, из них 3 legacy-достижения в одной схеме), 38 схем без достижений, 28 групп в 3 файлах, 1 строка не в UTF-8 (сохранена как есть), максимум 5000 достижений в одном файле (App ID 485450);
 - сценарии `BIN → внутреннее представление → BIN` (побайтово) и `BIN → CSV → русский перевод → CSV → BIN` с независимым перечитыванием каждого изменённого поля, проверкой неизменности остальных языков/полей/статистики и побайтовым сравнением деревьев — в `tests/test_build_roundtrip.py` (синтетика + реальные схемы 620, 8850, 480 на временных копиях);
 - GUI проверяется в offscreen-режиме (`tests/test_ui_smoke.py`): загрузка, редактирование, поиск, фильтры, карточка, экспорт/импорт, сборка, переключение светлой/тёмной темы с сохранением состояния, векторные иконки, локальные обложки/логотипы/значки и иконки достижений, запуск `python -m achlocalizer --smoke-test`; предупреждение о запущенном Steam и диагностика «файл сейчас: оригинал/перевод» проверяются в `tests/test_backup.py`; поиск и кэширование арта, парсинг ответов Steam Web API, SteamGridDB и CDN Steam (с подменённым HTTP) — в `tests/test_artwork.py`; автоустановка (закрытие Steam, онлайн по умолчанию, `--offline`/`WantsOfflineMode=1` с бэкапом, сторож и повторное применение, уже установленный перевод, отказ при незакрытом Steam) — в `tests/test_autoinstall.py` (22 теста на копиях схем с подменённым управлением Steam); хранитель — в `tests/test_guard.py` (12 тестов); каталог v1, клиент с кэшем и SHA-256, команды `catalog-*` — в `tests/test_catalog.py` (12 тестов). Расширение проверяется Node-тестами в `achlocalizer-integrations/extension/tests/`.
@@ -206,6 +209,10 @@ AchLocalizer/
 - [docs/guard.md](docs/guard.md) — хранитель переводов: восстановление схем, форсированный офлайн, автозапуск Windows.
 - [docs/catalog.md](docs/catalog.md) — общий каталог переводов v1, команды `catalog-*`, GitHub Pages и расширение браузера.
 - [docs/testing.md](docs/testing.md) — методика и результаты тестирования.
+- [docs/weblate.md](docs/weblate.md) — Weblate: Gettext PO, стабильные ID, Git/API workflow.
+- [docs/install.md](docs/install.md) — установка Windows-сборок и из исходников.
+- [docs/guides/](docs/guides/README.md) — пошаговые инструкции (установка, перевод, каталог, расширение, Millennium, восстановление, диагностика).
+- [docs/AUDIT.md](docs/AUDIT.md) — технический аудит; [docs/FINAL_REPORT.md](docs/FINAL_REPORT.md) — итоговый отчёт.
 - [examples/README.md](examples/README.md) — примеры и команды для них.
 
 ## Лицензия и благодарности

@@ -6,8 +6,39 @@ on:
   pull_request:
 
 jobs:
-  test:
+  test-windows:
+    name: Windows (${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
     runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Import all modules
+        run: |
+          python -c "import pkgutil, importlib, achlocalizer
+          mods = [m.name for m in pkgutil.walk_packages(achlocalizer.__path__, 'achlocalizer.')]
+          for name in mods: importlib.import_module(name)
+          print('imported', len(mods), 'modules')"
+      - name: CLI smoke
+        run: |
+          achloc --version
+          achloc --help
+          achloc validate examples/synthetic/UserGameStatsSchema_999001_ru.bin
+      - name: Run tests (offscreen Qt)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest
+
+  test-linux-core:
+    name: Linux core (3.12)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -15,7 +46,23 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install -e ".[dev]"
-      - name: Run tests (offscreen Qt)
+      - name: Cross-platform core tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest
+        run: |
+          python -m pytest tests/test_kv.py tests/test_schema.py tests/test_formats_project.py \
+            tests/test_build_roundtrip.py tests/test_catalog.py tests/test_weblate.py
+
+  gui-smoke:
+    name: GUI offscreen smoke
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: GUI smoke test on synthetic schema
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m achlocalizer --smoke-test examples/synthetic/UserGameStatsSchema_999001.bin

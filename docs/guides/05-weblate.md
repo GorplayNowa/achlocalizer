@@ -1,0 +1,3 @@
+# 5. Работа с Weblate
+
+`achloc weblate-export project.json -o po/ru.po` → закоммитить/загрузить в Weblate → после перевода `git pull` или `achloc weblate-pull ...` → `achloc weblate-import project.json po/ru.po` → `achloc build/install`. Стабильные ID в `msgctxt`; пустой `msgstr` не стирает перевод; неизвестные ID и расхождения исходника отражаются в отчёте. Подробно — [../weblate.md](../weblate.md).
