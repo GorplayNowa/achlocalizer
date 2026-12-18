@@ -1,4 +1,4 @@
-# Builds self-contained Windows executables with PyInstaller:
+﻿# Builds self-contained Windows executables with PyInstaller:
 #   dist\achloc\achloc.exe                               (console CLI)
 #   dist\AchLocalizer\AchLocalizer.exe  (GUI, no console)
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1 [-SkipGui] [-SkipCli]
