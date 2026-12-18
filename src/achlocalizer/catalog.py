@@ -20,9 +20,11 @@ replaced with an injected ``fetcher`` for tests.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -51,6 +53,9 @@ __all__ = [
     "build_catalog_index",
     "write_catalog_index",
     "CatalogClient",
+    "CATALOG_PUBLIC_KEY_HEX",
+    "verify_index_signature",
+    "check_moderated_text",
 ]
 
 TRANSLATION_FORMAT = "achlocalizer-translation"
@@ -71,6 +76,48 @@ class CatalogError(ValueError):
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+CATALOG_PUBLIC_KEY_HEX = "aa2121d05bb42bc0af7283936994c3d8f1c43300576bb635391e4fe9d49ad970"
+OFFICIAL_CATALOG_PREFIX = "https://gorplaynowa.github.io/achlocalizer-catalog/"
+
+_TAG_RE = re.compile(r"<\s*/?\s*[a-zA-Z!][^>]*>")
+_SCRIPT_URI_RE = re.compile(r"(?i)(javascript|vbscript)\s*:|data\s*:\s*text/html")
+_URL_RE = re.compile(r"(?i)https?://|www\.")
+_FORBIDDEN_CHARS = set("\u200b\u200c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2061\u2062\u2063\u2064\u2066\u2067\u2068\u2069\ufeff\u00ad")
+
+
+def check_moderated_text(value: str, field: str, *, max_len: int) -> None:
+    """Reject text that could spoof the UI, inject markup/scripts or bloat a catalog."""
+    if len(value) > max_len:
+        raise CatalogError(f"Поле {field} слишком длинное ({len(value)} > {max_len} символов)")
+    for ch in value:
+        code = ord(ch)
+        if (code < 32 and ch not in "\n\t") or 0x7F <= code <= 0x9F:
+            raise CatalogError(f"Поле {field} содержит управляющий символ U+{code:04X}")
+        if ch in _FORBIDDEN_CHARS:
+            raise CatalogError(f"Поле {field} содержит невидимый/направляющий символ U+{code:04X}")
+    if _TAG_RE.search(value):
+        raise CatalogError(f"Поле {field} содержит HTML-подобную разметку")
+    if _SCRIPT_URI_RE.search(value):
+        raise CatalogError(f"Поле {field} содержит опасную ссылку (javascript:/data:text/html)")
+
+
+def moderation_warnings(value: str) -> list[str]:
+    """Non-blocking hints for reviewers: translations containing external links."""
+    return ["содержит внешнюю ссылку — проверьте вручную"] if _URL_RE.search(value) else []
+
+
+def verify_index_signature(index_bytes: bytes, signature_text: str, public_key_hex: str = CATALOG_PUBLIC_KEY_HEX) -> bool:
+    """Verify Ed25519 signature (base64) over the raw index bytes."""
+    from .core.ed25519 import verify
+
+    try:
+        signature = base64.b64decode(signature_text.strip(), validate=True)
+        public = bytes.fromhex(public_key_hex)
+    except (ValueError, TypeError):
+        return False
+    return len(signature) == 64 and verify(public, index_bytes, signature)
 
 
 def default_catalog_url() -> str:
@@ -141,6 +188,7 @@ def normalize_translation(
         if expected and language != expected:
             raise CatalogError(f"Язык перевода ({language}) не совпадает с ожидаемым ({expected})")
     game = _require_text(data.get("game", data.get("gamename", "")), "game")
+    check_moderated_text(game, "game", max_len=256)
     source_language_raw = data.get("source_language", "english")
     source_language = normalize_language(_require_text(source_language_raw, "source_language")) or "english"
     translation_version = str(data.get("version") or "1.0.0").strip() or "1.0.0"
@@ -181,8 +229,10 @@ def normalize_translation(
             raise CatalogError(f"Запись {key}: недопустимый символ NUL")
         entry: dict[str, str] = {}
         if title.strip():
+            check_moderated_text(title, f"{key}.title", max_len=1024)
             entry["title"] = title
         if description_value.strip():
+            check_moderated_text(description_value, f"{key}.description", max_len=8192)
             entry["description"] = description_value
         if not entry:
             # Empty translation means "do not change"; omit it from the catalog.
@@ -462,12 +512,20 @@ class CatalogClient:
         cache_dir: Optional[str] = None,
         fetcher: Optional[Callable[[str], bytes]] = None,
         timeout: float = 15.0,
+        require_signature: Optional[bool] = None,
+        public_key_hex: str = CATALOG_PUBLIC_KEY_HEX,
     ) -> None:
         self.index_url = index_url or default_catalog_url()
         self.cache_dir = os.path.abspath(cache_dir or default_catalog_cache_dir())
         self._fetcher = fetcher
         self.timeout = timeout
         self.last_error = ""
+        self.public_key_hex = public_key_hex
+        # Official GitHub Pages catalog is always signed; local/custom mirrors
+        # may omit the signature for development/tests, but a present signature is verified.
+        self.require_signature = (
+            self.index_url.startswith(OFFICIAL_CATALOG_PREFIX) if require_signature is None else bool(require_signature)
+        )
 
     # -- cache helpers -------------------------------------------------
     def _cache_path(self, *parts: str) -> str:
@@ -497,28 +555,56 @@ class CatalogClient:
             raise CatalogError(f"Не удалось загрузить {url}: {exc}") from exc
 
     # -- public API ----------------------------------------------------
+    def _load_index_bytes(self, raw: bytes, signature: Optional[bytes]) -> dict[str, Any]:
+        data = _validate_index(json.loads(raw.decode("utf-8")))
+        if signature is not None:
+            if not verify_index_signature(raw, signature.decode("ascii", "ignore"), self.public_key_hex):
+                raise CatalogError("Подпись каталога недействительна (index.json.sig)")
+        elif self.require_signature:
+            raise CatalogError("Каталог не подписан: отсутствует index.json.sig")
+        return data
+
+    def _fetch_index_pair(self, *, refresh: bool = False) -> tuple[bytes, Optional[bytes]]:
+        raw = self._fetch(self.index_url)
+        if not self.require_signature:
+            return raw, None
+        try:
+            sig = self._fetch(self.index_url + ".sig")
+        except Exception as exc:  # noqa: BLE001
+            raise CatalogError("Каталог не подписан: не удалось загрузить index.json.sig") from exc
+        return raw, sig
+
     def index(self, *, refresh: bool = False) -> dict[str, Any]:
         cache_path = self._cache_path("index.json")
+        sig_cache_path = self._cache_path("index.sig")
         if not refresh:
             cached = self._read_cache(cache_path)
+            cached_sig = self._read_cache(sig_cache_path)
             if cached is not None:
                 try:
+                    if self.require_signature:
+                        return self._load_index_bytes(cached, cached_sig)
                     return _validate_index(json.loads(cached.decode("utf-8")))
                 except (UnicodeDecodeError, json.JSONDecodeError, CatalogError):
                     pass
         try:
-            raw = self._fetch(self.index_url)
-            data = _validate_index(json.loads(raw.decode("utf-8")))
+            raw, sig = self._fetch_index_pair(refresh=refresh)
+            data = self._load_index_bytes(raw, sig)
         except (UnicodeDecodeError, json.JSONDecodeError, CatalogError) as exc:
             self.last_error = str(exc)
             cached = self._read_cache(cache_path)
+            cached_sig = self._read_cache(sig_cache_path)
             if cached is not None:
                 try:
+                    if self.require_signature:
+                        return self._load_index_bytes(cached, cached_sig)
                     return _validate_index(json.loads(cached.decode("utf-8")))
                 except (UnicodeDecodeError, json.JSONDecodeError, CatalogError):
                     pass
             raise CatalogError(f"Каталог недоступен: {exc}") from exc
         self._write_cache(cache_path, raw)
+        if sig is not None:
+            self._write_cache(sig_cache_path, sig)
         return data
 
     def find(self, app_id: str, language: Optional[str] = None) -> list[dict[str, Any]]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 
@@ -543,3 +544,67 @@ def test_cli_catalog_sync_installs_all_and_dry_run(tmp_path, monkeypatch, capsys
     )
     assert code == 0 and data["ok"] is True and data["results"][0]["status"] == "skipped"
     assert any("no schema" in w for w in data["warnings"])
+
+
+def test_catalog_moderation_rejects_spoofing_markup_and_scripts():
+    with pytest.raises(CatalogError, match="управляющий символ"):
+        normalize_translation(make_translation(entries={"A": {"title": "bad\x07text"}}))
+    with pytest.raises(CatalogError, match="невидимый"):
+        normalize_translation(make_translation(entries={"A": {"title": "abc\u202edef"}}))
+    with pytest.raises(CatalogError, match="HTML"):
+        normalize_translation(make_translation(entries={"A": {"description": "click <script>alert(1)</script>"}}))
+    with pytest.raises(CatalogError, match="опасную ссылку"):
+        normalize_translation(make_translation(entries={"A": {"description": "javascript:alert(1)"}}))
+    with pytest.raises(CatalogError, match="слишком длинное"):
+        normalize_translation(make_translation(entries={"A": {"title": "x" * 1025}}))
+    with pytest.raises(CatalogError, match="слишком длинное"):
+        normalize_translation(make_translation(entries={"A": {"description": "x" * 8193}}))
+    # harmless angle brackets / unicode / newlines are still allowed
+    ok = normalize_translation(make_translation(entries={"A": {"title": "1 < 2", "description": "строка\nвторая"}}))
+    assert ok["entries"]["A"]["title"] == "1 < 2"
+
+
+def test_catalog_client_verifies_ed25519_signature(tmp_path):
+    from achlocalizer.core.ed25519 import public_key, sign
+    from achlocalizer.catalog import verify_index_signature
+
+    seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+    pub = public_key(seed)
+    catalog_root = _write_catalog(str(tmp_path / "catalog"), normalize_translation(make_translation()))
+    index = write_catalog_index(catalog_root, output_path=os.path.join(catalog_root, "index.json"), generated_at="2026-12-18T00:00:00Z")
+    index_bytes = open(os.path.join(catalog_root, "index.json"), "rb").read()
+    signature = base64.b64encode(sign(seed, index_bytes)).decode("ascii") + "\n"
+    assert verify_index_signature(index_bytes, signature, pub.hex()) is True
+    assert verify_index_signature(index_bytes + b" ", signature, pub.hex()) is False
+
+    translation_bytes = open(os.path.join(catalog_root, "games", "999001", "russian.json"), "rb").read()
+    files = {
+        "https://signed.test/v1/index.json": index_bytes,
+        "https://signed.test/v1/index.json.sig": signature.encode("ascii"),
+        "https://signed.test/v1/games/999001/russian.json": translation_bytes,
+    }
+    client = CatalogClient(
+        "https://signed.test/v1/index.json", cache_dir=str(tmp_path / "cache"), fetcher=lambda url: files[url],
+        require_signature=True, public_key_hex=pub.hex(),
+    )
+    entry = client.find("999001", language="russian")[0]
+    assert client.get_translation(entry)["entries"]["ACH_FIRST_STEP"]["title"] == "Первый шаг"
+
+    # tampered index with the old signature is rejected
+    tampered = dict(files)
+    tampered["https://signed.test/v1/index.json"] = index_bytes.replace(b'"game": "Clockwork Citadel (synthetic)"', b'"game": "Evil"')
+    bad = CatalogClient(
+        "https://signed.test/v1/index.json", cache_dir=str(tmp_path / "cache2"), fetcher=lambda url: tampered[url],
+        require_signature=True, public_key_hex=pub.hex(),
+    )
+    with pytest.raises(CatalogError, match="Подпись каталога"):
+        bad.index()
+
+    # missing signature is rejected when required
+    no_sig = CatalogClient(
+        "https://signed.test/v1/index.json", cache_dir=str(tmp_path / "cache3"),
+        fetcher=lambda url: files[url] if not url.endswith(".sig") else (_ for _ in ()).throw(CatalogError("404")),
+        require_signature=True, public_key_hex=pub.hex(),
+    )
+    with pytest.raises(CatalogError, match="не подписан"):
+        no_sig.index()
