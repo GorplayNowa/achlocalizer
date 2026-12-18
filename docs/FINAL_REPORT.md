@@ -93,11 +93,11 @@
   (по тегам `v*`), `scripts/package_release.ps1`, `RELEASE_NOTES.md` интеграций.
 - Контент-модерация в валидаторах движка и каталога; тесты на XSS/спуфинг/длины.
 - 15 новых/обновлённых тестов guard/loginusers, 7 тестов Weblate, 2 теста подписи/модерации,
-  тест одинаковых названий в расширении; всего **165 тестов** (164 passed, 1 skipped).
+  тест одинаковых названий в расширении; всего **166 тестов** (165 passed, 1 skipped).
 
 ## 3. Какие тесты и сборки реально выполнены
 
-- `python -m pytest` (локально, Windows, Python 3.12): **164 passed, 1 skipped**.
+- `python -m pytest` (локально, Windows, Python 3.12): **165 passed, 1 skipped**.
 - Node-тесты расширения: `core.test.cjs`, `content.test.cjs` — OK; live Edge 159 (headless,
   распакованное расширение) против подписанного каталога: 7/7 достижений, неоднозначных 0.
 - Millennium: `npm ci`, `npm run prepare`, `npm run typecheck` — OK; `npm run build` (Starlight) —
@@ -106,7 +106,8 @@
 - Windows EXE собраны локально `scripts/build_exe.ps1`: `dist/achloc/achloc.exe` (~20 МБ),
   `dist/AchLocalizer/AchLocalizer.exe` (~116 МБ), `dist/AchLocalizer-Guard/AchLocalizer-Guard.exe`
   (~18,5 МБ); smoke CLI/Guard/GUI — код 0.
-- GitHub Actions: см. статус запусков после push; релизы создаются workflow по тегам `v*`.
+- GitHub Actions: CI движка зелёный на Windows 3.10/3.12, Linux core и GUI smoke; CI интеграций зелёный
+  (JS/Lua/сборки расширения и плагина). Релизы создаются workflow по тегам `v*`.
 
 ## 4. Где опубликованы релизы
 
@@ -121,6 +122,8 @@
 - **Подпись Windows-приложений** отсутствует: нужен сертификат code signing и настройка signing в
   release workflow; сейчас только SHA256SUMS и предупреждение в документации. Антивирусные ложные
   срабатывания возможны (PyInstaller); автоматическая проверка антивирусами не выполнялась.
+- **Проверка кодировки CLI:** добавлен тест с `PYTHONIOENCODING=cp1252`; вывод принудительно переводится в UTF-8,
+  чтобы русские сообщения не падали на en-US Windows.
 - **Реальный Firefox** (128+) и **Chrome/Edge** (кроме Edge Chromium) не запускались вживую;
   манифесты собираются, JS проверяется синтаксически, Chromium-путь протестирован в Edge.
 - **Weblate production** не настраивался и не вызывался (по условию); API проверен только моками,

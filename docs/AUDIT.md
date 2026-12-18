@@ -45,7 +45,7 @@ achlocalizer-integrations (потребители)
 
 ## 3. Что проверено фактически
 
-- `python -m pytest`: **164 passed, 1 skipped** (165 тестов; skip — полный корпус 1254 схем,
+- `python -m pytest`: **165 passed, 1 skipped** (166 тестов; skip — полный корпус 1254 схем,
   требуется установленный Steam). Тесты включают парсер/сборку/резервные копии/установку/откат,
   guard stale/transfer, loginusers multi-account, Weblate PO/API (mock), каталог/подпись/модерацию.
 - Полный корпус ранее: 1254/1254 схем побайтово без потерь; тесты `test_build_roundtrip.py`
