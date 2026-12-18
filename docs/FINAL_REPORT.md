@@ -93,11 +93,11 @@
   (по тегам `v*`), `scripts/package_release.ps1`, `RELEASE_NOTES.md` интеграций.
 - Контент-модерация в валидаторах движка и каталога; тесты на XSS/спуфинг/длины.
 - 15 новых/обновлённых тестов guard/loginusers, 7 тестов Weblate, 2 теста подписи/модерации,
-  тест одинаковых названий в расширении; всего **166 тестов** (165 passed, 1 skipped).
+  тест одинаковых названий в расширении; всего **168 тестов** (167 passed, 1 skipped).
 
 ## 3. Какие тесты и сборки реально выполнены
 
-- `python -m pytest` (локально, Windows, Python 3.12): **165 passed, 1 skipped**.
+- `python -m pytest` (локально, Windows, Python 3.12): **167 passed, 1 skipped**.
 - Node-тесты расширения: `core.test.cjs`, `content.test.cjs` — OK; live Edge 159 (headless,
   распакованное расширение) против подписанного каталога: 7/7 достижений, неоднозначных 0.
 - Millennium: `npm ci`, `npm run prepare`, `npm run typecheck` — OK; `npm run build` (Starlight) —
@@ -107,11 +107,12 @@
   `dist/AchLocalizer/AchLocalizer.exe` (~116 МБ), `dist/AchLocalizer-Guard/AchLocalizer-Guard.exe`
   (~18,5 МБ); smoke CLI/Guard/GUI — код 0.
 - GitHub Actions: CI движка зелёный на Windows 3.10/3.12, Linux core и GUI smoke; CI интеграций зелёный
-  (JS/Lua/сборки расширения и плагина). Release workflow успешно собрал и опубликовал оба релиза по тегам `v1.0.0` и `v0.1.0`.
+  (JS/Lua/сборки расширения и плагина). Release workflow успешно собрал и опубликовал релизы по тегам `v1.0.0`/`v1.1.0` и `v0.1.0`.
 
 ## 4. Где опубликованы релизы
 
-- Движок: https://github.com/GorplayNowa/achlocalizer/releases/tag/v1.0.0 — ассеты
+- Движок v1.1.0: https://github.com/GorplayNowa/achlocalizer/releases/tag/v1.1.0 — добавлены меню «Каталог»: «Опубликовать в каталог…» и «Импортировать текущую локализацию…» (см. `docs/release-notes.md`).
+- Движок v1.0.0: https://github.com/GorplayNowa/achlocalizer/releases/tag/v1.0.0 — ассеты
   `achlocalizer-v1.0.0-windows-gui-x64.zip`, `...-windows-cli-x64.zip`, `...-windows-guard-x64.zip`,
   `...-docs-and-examples.zip`, `SHA256SUMS.txt`.
 - Интеграции: https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.0 — ассеты

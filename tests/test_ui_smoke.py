@@ -654,3 +654,170 @@ def test_gui_auto_install_current(qapp, tmp_path, demo_bytes, monkeypatch):
         win.dirty = False
         win.close()
         qapp.processEvents()
+
+
+def test_gui_publish_to_catalog_dialog_and_bundle(qapp, tmp_path, demo_bytes):
+    from achlocalizer.catalog import load_translation_file
+    from achlocalizer.ui.publish import PublishDialog
+
+    schema_path = tmp_path / "UserGameStatsSchema_999001.bin"
+    schema_path.write_bytes(demo_bytes)
+    win = MainWindow(startup_discover=False, theme="light", steam_api_key="", sgdb_api_key="", direct_cdn_icons=False)
+    win.show()
+    qapp.processEvents()
+    try:
+        assert win.act_publish.isEnabled() is False
+        assert win.act_import_current.isEnabled() is False
+        assert [a.text() for a in win.catalog_menu.actions()] == [
+            "Опубликовать в каталог…",
+            "Импортировать текущую локализацию…",
+        ]
+        assert win.load_schema(str(schema_path), quiet=True) is True
+        assert win.act_publish.isEnabled() is True
+        assert win.act_import_current.isEnabled() is True
+        win.table.item(0, COL_TR_TITLE).setText("Первый шаг из GUI")
+
+        catalog_root = tmp_path / "achlocalizer-catalog" / "catalog" / "v1"
+        dlg = PublishDialog(
+            win,
+            app_id="999001",
+            game="Clockwork Citadel",
+            language="russian",
+            default_dir=str(catalog_root),
+            default_author="Тестер",
+        )
+        values = dlg.values()
+        assert values["out_dir"] == str(catalog_root)
+        assert values["version"] == "1.0.0" and values["license"] == "CC-BY-4.0"
+        assert values["authors"] == ["Тестер"] and values["rebuild_index"] is True
+        dlg.author_edit.setText("Иван, Пётр; Анна")
+        assert dlg.values()["authors"] == ["Иван", "Пётр", "Анна"]
+
+        result = win.publish_to_catalog(
+            str(catalog_root),
+            version="1.2.0",
+            license="CC-BY-4.0",
+            authors=["Тестер"],
+            description="Проверка публикации",
+        )
+        assert result["ok"] is True
+        assert result["rel_path"].replace("\\", "/") == "games/999001/russian.json"
+        assert os.path.isfile(result["path"]) and os.path.isfile(result["index_path"])
+        translation = load_translation_file(result["path"])
+        assert translation["app_id"] == "999001" and translation["language"] == "russian"
+        assert translation["version"] == "1.2.0" and translation["license"] == "CC-BY-4.0"
+        assert translation["authors"] == ["Тестер"]
+        assert translation["entries"]["ACH_FIRST_STEP"]["title"] == "Первый шаг из GUI"
+        assert translation["description"] == "Проверка публикации"
+        assert result["achievements"] == len(translation["entries"])
+        index = result["index"]
+        assert index["entries"][0]["sha256"] == result["sha256"]
+        assert index["entries"][0]["app_id"] == "999001"
+
+        # An existing unrelated file in the catalog folder must make index rebuild fail
+        # without leaving a broken translation/index for the new item.
+        other = catalog_root / "games" / "999001" / "german.json"
+        other.write_text("{bad json", encoding="utf-8")
+        try:
+            win.publish_to_catalog(str(catalog_root), version="1.3.0", authors=["Тестер"])
+            raise AssertionError("expected index rebuild to fail on broken catalog")
+        except Exception as exc:  # noqa: BLE001
+            assert "german" in str(exc) or "валидац" in str(exc).lower() or "json" in str(exc).lower()
+    finally:
+        win.dirty = False
+        win.close()
+        qapp.processEvents()
+
+
+def test_gui_import_current_localization_from_schema_and_catalog(qapp, tmp_path, demo_bytes):
+    from achlocalizer.catalog import load_translation_file, translation_from_project, write_translation_file
+
+    original_path = tmp_path / "UserGameStatsSchema_999001.bin"
+    original_path.write_bytes(demo_bytes)
+    # Build a localized schema with a distinctive translation for an initially empty field.
+    seed = LocalizationProject.from_schema_bytes(demo_bytes, target_language="russian")
+    seed.item_by_key("ACH_FIRST_STEP").title.translation = "Первый шаг (из схемы)"
+    localized_bytes = seed.build(demo_bytes).data
+    localized_path = tmp_path / "UserGameStatsSchema_999001_localized.bin"
+    localized_path.write_bytes(localized_bytes)
+
+    win = MainWindow(startup_discover=False, theme="light", steam_api_key="", sgdb_api_key="", direct_cdn_icons=False)
+    win.show()
+    qapp.processEvents()
+    try:
+        assert win.load_schema(str(original_path), quiet=True) is True
+        assert win.project.item_by_key("ACH_FIRST_STEP").title.translation == ""
+
+        report = win.import_localization_from_schema(str(localized_path))
+        assert report["format"] == "schema" and report["app_id"] == "999001" and report["language"] == "russian"
+        assert report["applied"] >= 1 and report["unchanged"] >= 1
+        assert win.project.item_by_key("ACH_FIRST_STEP").title.translation == "Первый шаг (из схемы)"
+        assert win.dirty is True
+        assert win.table.item(0, COL_TR_TITLE).text() == "Первый шаг (из схемы)"
+        assert report["unknown"] == []
+
+        # Re-importing the same schema is idempotent.
+        again = win.import_localization_from_schema(str(localized_path))
+        assert again["applied"] == 0 and again["unchanged"] >= 1
+
+        # Import a catalog translation file as well (via extension auto-detection).
+        win.dirty = False
+        from achlocalizer.localization.project import LocalizationProject as LP
+        saved = tmp_path / "saved_project.json"
+        LP.save(win.project, str(saved))
+        try:
+            win.import_localization_from_catalog(str(saved))
+            raise AssertionError("project JSON must not be treated as a catalog translation")
+        except ValueError as exc:
+            assert "Открыть проект" in str(exc)
+
+        catalog_root = tmp_path / "catalog" / "v1"
+        win.project.item_by_key("ACH_FIRST_STEP").title.translation = "Первый шаг (из каталога)"
+        pub = win.publish_to_catalog(str(catalog_root), version="2.0.0", authors=["Тестер"])
+        catalog_file = pub["path"]
+
+        fresh = MainWindow(startup_discover=False, theme="light", steam_api_key="", sgdb_api_key="", direct_cdn_icons=False)
+        fresh.show()
+        qapp.processEvents()
+        try:
+            assert fresh.load_schema(str(original_path), quiet=True) is True
+            assert fresh.project.item_by_key("ACH_FIRST_STEP").title.translation == ""
+            report = fresh.import_localization_file(catalog_file)
+            assert report["format"] == "catalog" and report["app_id"] == "999001"
+            assert report["language"] == "russian" and report["version"] == "2.0.0"
+            assert report["applied"] >= 1
+            assert fresh.project.item_by_key("ACH_FIRST_STEP").title.translation == "Первый шаг (из каталога)"
+            assert fresh.dirty is True
+
+            # Unknown IDs are reported, known entries still apply.
+            data = load_translation_file(catalog_file)
+            data["entries"]["NO_SUCH_ACH"] = {"title": "Лишний"}
+            data["entries"]["ACH_FIRST_STEP"]["title"] = "Первый шаг (обновлённый)"
+            extra = tmp_path / "catalog_extra.json"
+            write_translation_file(str(extra), data)
+            report = fresh.import_localization_file(str(extra))
+            assert "NO_SUCH_ACH" in report["unknown"]
+            assert fresh.project.item_by_key("ACH_FIRST_STEP").title.translation == "Первый шаг (обновлённый)"
+
+            # Language mismatch is rejected without changing the project.
+            other_lang = tmp_path / "german.json"
+            de = translation_from_project(fresh.project, version="1.0.0", license="CC-BY-4.0", authors=["X"])
+            de["language"] = "german"
+            # rename / adjust via direct write (bypassing project target language)
+            import json as _json
+            other_lang.write_text(_json.dumps(de, ensure_ascii=False, indent=2), encoding="utf-8")
+            before = fresh.project.item_by_key("ACH_FIRST_STEP").title.translation
+            try:
+                fresh.import_localization_from_catalog(str(other_lang))
+                raise AssertionError("language mismatch must be rejected")
+            except ValueError as exc:
+                assert "Язык перевода" in str(exc)
+            assert fresh.project.item_by_key("ACH_FIRST_STEP").title.translation == before
+        finally:
+            fresh.dirty = False
+            fresh.close()
+            qapp.processEvents()
+    finally:
+        win.dirty = False
+        win.close()
+        qapp.processEvents()

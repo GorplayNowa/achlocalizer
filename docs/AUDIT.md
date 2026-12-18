@@ -45,7 +45,7 @@ achlocalizer-integrations (потребители)
 
 ## 3. Что проверено фактически
 
-- `python -m pytest`: **165 passed, 1 skipped** (166 тестов; skip — полный корпус 1254 схем,
+- `python -m pytest`: **167 passed, 1 skipped** (168 тестов; skip — полный корпус 1254 схем,
   требуется установленный Steam). Тесты включают парсер/сборку/резервные копии/установку/откат,
   guard stale/transfer, loginusers multi-account, Weblate PO/API (mock), каталог/подпись/модерацию.
 - Полный корпус ранее: 1254/1254 схем побайтово без потерь; тесты `test_build_roundtrip.py`
@@ -57,7 +57,7 @@ achlocalizer-integrations (потребители)
   публичного каталога — русские достижения Niko отображаются. После переделки DOM-привязки
   расширение повторно проверено (7/7 достижений, 0 неоднозначных).
 - GitHub Actions (все зелёные на финальных коммитах): движок CI (Windows 3.10/3.12, Linux core, GUI smoke), каталог Catalog (release: validate → sign → Pages deploy; community: validate), интеграции CI (JS/Lua/сборка расширения и Millennium).
-- Релизы опубликованы workflow по тегам: движок `v1.0.0` (GUI/CLI/Guard/доки + SHA256SUMS), интеграции `v0.1.0` (Chrome/Edge, Firefox, Millennium + SHA256SUMS). Подробности — `FINAL_REPORT.md`.
+- Релизы опубликованы workflow по тегам: движок `v1.0.0` и `v1.1.0` (GUI/CLI/Guard/доки + SHA256SUMS; в v1.1.0 — GUI-публикация в каталог и импорт текущей локализации), интеграции `v0.1.0` (Chrome/Edge, Firefox, Millennium + SHA256SUMS). Подробности — `FINAL_REPORT.md`.
 
 ## 4. Риски совместимости и остаточные ограничения
 

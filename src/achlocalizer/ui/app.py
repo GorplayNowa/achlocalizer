@@ -17,6 +17,7 @@ automatic rollback on failure).
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -43,6 +44,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressDialog,
@@ -58,6 +60,12 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
+from ..catalog import (
+    load_translation_file as load_catalog_translation,
+    translation_from_project,
+    write_catalog_index,
+    write_translation_file,
+)
 from ..core.backup import (
     annotate_current_file_states,
     atomic_write,
@@ -65,13 +73,14 @@ from ..core.backup import (
     install_schema,
     list_backups,
     restore_backup,
+    sha256_bytes,
 )
 from ..core.kv import parse_kv_binary
 from ..core.languages import LANGUAGES, catalogue, language_label, normalize_language
 from ..core.processes import is_steam_running
 from ..core.schema import SteamSchema
 from ..formats import export_document
-from ..localization.project import FieldState, LocalizationProject, ProjectItem
+from ..localization.project import FORMAT_NAME, FieldState, LocalizationProject, ProjectItem
 from ..steam.artwork import (
     STEAM_API_KEY_ENV,
     STEAMGRIDDB_API_KEY_ENV,
@@ -98,6 +107,7 @@ from ..steam.guard import (
     remove_autostart,
 )
 from .icons import make_icon
+from .publish import PublishDialog
 from .settings import SettingsDialog
 
 __all__ = ["MainWindow", "main"]
@@ -278,12 +288,12 @@ QToolTip { background-color: $header_bg; color: $header_text; border: none; padd
 
 /* ---------- floating toolbar card (menu-style, radius lg) ---------- */
 QFrame#toolbarCard { background-color: $card_bg; border: none; border-radius: 16px; }
-QToolBar { background: transparent; border: none; spacing: 2px; padding: 0px; }
+QToolBar { background: transparent; border: none; spacing: 0px; padding: 0px; }
 QToolBar::separator { background-color: $divider; width: 1px; margin: 9px 6px; }
-QToolButton { background: transparent; color: $text; border: none; border-radius: 12px; padding: 8px 8px; font-size: 14px; font-weight: 600; }
+QToolButton { background: transparent; color: $text; border: none; border-radius: 12px; padding: 8px 5px; font-size: 14px; font-weight: 600; }
 QToolButton:hover { background-color: $hover; }
 QToolButton:pressed { background-color: $btn_pressed; }
-QToolButton:focus { border: 2px solid $focus; padding: 6px 6px; }
+QToolButton:focus { border: 2px solid $focus; padding: 6px 3px; }
 QToolButton:disabled { color: $placeholder; background: transparent; }
 QToolButton[variant="primary"] { background-color: $brand_action; color: $on_brand; padding: 8px 13px; }
 QToolButton[variant="primary"]:hover { background-color: $brand_action_hover; }
@@ -696,6 +706,26 @@ class MainWindow(QMainWindow):
         self.act_import.setToolTip("Импорт переводов из CSV, JSON или YAML (Ctrl+I)")
         self.act_import.triggered.connect(self.import_dialog)
 
+        self.act_publish = QAction("Опубликовать в каталог…", self)
+        self.act_publish.setToolTip(
+            "Подготовить файл перевода для общего каталога AchLocalizer (PR в achlocalizer-catalog)"
+        )
+        self.act_publish.triggered.connect(self.publish_dialog)
+
+        self.act_import_current = QAction("Импортировать текущую локализацию…", self)
+        self.act_import_current.setToolTip(
+            "Загрузить уже готовый перевод из схемы Steam (.bin) или файла каталога (translation.json) "
+            "для доработки и изменений"
+        )
+        self.act_import_current.triggered.connect(self.import_localization_dialog)
+
+        self.catalog_menu = QMenu("Каталог", self)
+        self.catalog_menu.addAction(self.act_publish)
+        self.catalog_menu.addAction(self.act_import_current)
+        self.act_catalog = QAction("Каталог", self)
+        self.act_catalog.setToolTip("Публикация перевода в общий каталог и импорт текущей локализации")
+        self.act_catalog.setMenu(self.catalog_menu)
+
         self.act_build = QAction("Собрать файл…", self)
         self.act_build.setToolTip("Собрать изменённую схему в отдельный .bin, не трогая оригинал")
         self.act_build.triggered.connect(self.build_to_file_dialog)
@@ -722,6 +752,8 @@ class MainWindow(QMainWindow):
             self.act_save_as,
             self.act_export,
             self.act_import,
+            self.act_publish,
+            self.act_import_current,
             self.act_build,
             self.act_install,
             self.act_restore,
@@ -737,6 +769,7 @@ class MainWindow(QMainWindow):
             (self.act_save_as, "save-plus", "text"),
             (self.act_export, "upload", "text"),
             (self.act_import, "inbox", "text"),
+            (self.act_catalog, "folder", "text"),
             (self.act_build, "package", "text"),
             (self.act_install, "install", "on_brand"),
             (self.act_restore, "rotate", "text"),
@@ -776,6 +809,7 @@ class MainWindow(QMainWindow):
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.act_export)
         self.toolbar.addAction(self.act_import)
+        self.toolbar.addAction(self.act_catalog)
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.act_build)
         self.toolbar.addAction(self.act_install)
@@ -1626,6 +1660,9 @@ class MainWindow(QMainWindow):
             self.act_save_as,
             self.act_export,
             self.act_import,
+            self.act_publish,
+            self.act_import_current,
+            self.act_catalog,
             self.act_build,
             self.act_install,
         ):
@@ -2644,6 +2681,358 @@ class MainWindow(QMainWindow):
                 out["registered"] = None
             self._adopt_installed_schema()
         return out
+
+    # ==================================================================
+    # catalog: publish a translation and import existing localization
+    # ==================================================================
+    def _default_catalog_dir(self) -> str:
+        saved = str(self._settings.value("catalog_publish_dir", "") or "")
+        if saved:
+            return saved
+        bases: list[str] = []
+        if self.schema_path:
+            bases.append(os.path.dirname(os.path.abspath(self.schema_path)))
+        if self.project_path:
+            bases.append(os.path.dirname(os.path.abspath(self.project_path)))
+        bases.append(os.getcwd())
+        for base in bases:
+            for candidate in (
+                os.path.join(base, "achlocalizer-catalog", "catalog", "v1"),
+                os.path.join(os.path.dirname(base), "achlocalizer-catalog", "catalog", "v1"),
+            ):
+                if os.path.isdir(candidate):
+                    return candidate
+        return ""
+
+    def publish_to_catalog(
+        self,
+        out_dir: str,
+        *,
+        version: str = "1.0.0",
+        license: str = "CC-BY-4.0",
+        authors: Optional[list[str]] = None,
+        game: str = "",
+        description: str = "",
+        updated_at: Optional[str] = None,
+        rebuild_index: bool = True,
+    ) -> dict[str, Any]:
+        """Write a catalog ``translation.json`` for the current project.
+
+        The file is stored at ``<out_dir>/games/<appid>/<language>.json``;
+        the original schema and Steam files are never touched.
+        """
+        if self.project is None:
+            raise RuntimeError("Проект не открыт")
+        out_dir = os.path.abspath(out_dir) if str(out_dir or "").strip() else ""
+        if not out_dir:
+            raise ValueError("Не указана папка catalog/v1 репозитория каталога")
+        translation = translation_from_project(
+            self.project,
+            version=version or "1.0.0",
+            license=license or "",
+            authors=authors or [],
+            updated_at=updated_at,
+            game=game or None,
+            description=description or "",
+        )
+        rel_path = os.path.join("games", translation["app_id"], f"{translation['language']}.json")
+        path = os.path.join(out_dir, rel_path)
+        write_translation_file(path, translation)
+        fields = sum(len(v) for v in translation["entries"].values())
+        with open(path, "rb") as fh:
+            digest = sha256_bytes(fh.read())
+        result: dict[str, Any] = {
+            "ok": True,
+            "path": path,
+            "rel_path": rel_path,
+            "app_id": translation["app_id"],
+            "game": translation["game"],
+            "language": translation["language"],
+            "version": translation["version"],
+            "achievements": len(translation["entries"]),
+            "fields": fields,
+            "sha256": digest,
+            "translation": translation,
+            "index": None,
+            "index_path": None,
+        }
+        if rebuild_index:
+            index = write_catalog_index(out_dir)
+            result["index"] = index
+            result["index_path"] = os.path.join(out_dir, "index.json")
+        return result
+
+    def publish_dialog(self) -> None:
+        if self.project is None:
+            return
+        dialog = PublishDialog(
+            self,
+            app_id=self.project.app_id,
+            game=self.project.gamename,
+            language=self.project.target_language,
+            default_dir=self._default_catalog_dir(),
+            default_author=str(self._settings.value("catalog_author", "") or ""),
+            tokens=self._t,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        values = dialog.values()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = self.publish_to_catalog(
+                values["out_dir"],
+                version=values["version"],
+                license=values["license"],
+                authors=values["authors"],
+                game=values["game"],
+                description=values["description"],
+                rebuild_index=values["rebuild_index"],
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._error_box(
+                "Публикация не выполнена",
+                "Не удалось подготовить файл перевода для каталога.",
+                _decode_error_text(exc),
+            )
+            return
+        finally:
+            if QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
+        out_dir = os.path.abspath(values["out_dir"])
+        try:
+            self._settings.setValue("catalog_publish_dir", out_dir)
+            if values["authors"]:
+                self._settings.setValue("catalog_author", ", ".join(values["authors"]))
+        except Exception:  # noqa: BLE001 - settings are best-effort
+            pass
+        lines = [
+            "Файл перевода для каталога сохранён:",
+            result["path"],
+            f"{result['game']} (App ID {result['app_id']}), язык {result['language']}, версия {result['version']}",
+            f"Достижений: {result['achievements']}; полей: {result['fields']}; SHA-256: {result['sha256']}",
+        ]
+        if result.get("index") is not None:
+            lines.append(
+                f"Индекс пересобран: {result['index_path']} (записей: {len(result['index']['entries'])})"
+            )
+        lines.extend(
+            [
+                "",
+                "Дальше:",
+                "1. Проверьте каталог: python tools/validate_catalog.py catalog/v1",
+                f"2. Закоммитьте {result['rel_path'].replace(os.sep, '/')} и index.json в ветку community "
+                "репозитория achlocalizer-catalog и откройте pull request.",
+                "3. После одобрения изменения попадут в release; CI подпишет индекс и опубликует каталог на GitHub Pages.",
+            ]
+        )
+        self._set_status(f"Перевод для каталога подготовлен: {result['path']}")
+        self._info_box("Публикация подготовлена", "\n".join(lines))
+
+    def _apply_imported_entries(
+        self,
+        entries: dict[str, dict[str, str]],
+        *,
+        source_label: str,
+        format_name: str,
+        extra_unknown: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        if self.project is None:
+            raise RuntimeError("Проект не открыт")
+        applied = unchanged = skipped_empty = 0
+        unknown = list(extra_unknown or [])
+        unknown_fields: list[str] = []
+        for key, fields in entries.items():
+            item = self.project.item_by_key(key)
+            if item is None:
+                item, _reason = self.project.resolve(api_name=key)
+            if item is None:
+                unknown.append(key)
+                continue
+            for field_name, raw_value in fields.items():
+                value = str(raw_value or "")
+                if not value.strip():
+                    skipped_empty += 1
+                    continue
+                state = item.get_field(field_name)
+                if state is None or not state.translatable:
+                    unknown_fields.append(f"{key}/{field_name}")
+                    continue
+                if state.translation == value:
+                    unchanged += 1
+                else:
+                    state.translation = value
+                    applied += 1
+        return {
+            "ok": True,
+            "format": format_name,
+            "source": source_label,
+            "applied": applied,
+            "unchanged": unchanged,
+            "skipped_empty": skipped_empty,
+            "unknown": unknown,
+            "unknown_fields": unknown_fields,
+        }
+
+    def _after_localization_import(self, report: dict[str, Any]) -> None:
+        if not report.get("applied"):
+            return
+        self.dirty = True
+        selected = self.table.currentRow()
+        self.fill_table()
+        if 0 <= selected < self.table.rowCount():
+            self.table.selectRow(selected)
+        self._update_title()
+        self._update_ui_state()
+
+    def import_localization_from_schema(self, path: str) -> dict[str, Any]:
+        """Import target-language texts from an existing Steam schema (.bin)."""
+        if self.project is None:
+            raise RuntimeError("Проект не открыт")
+        path = os.path.abspath(path)
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        schema = SteamSchema(parse_kv_binary(raw), path=path)
+        if schema.app_id and self.project.app_id and str(schema.app_id) != str(self.project.app_id):
+            raise ValueError(
+                f"Другая игра: в схеме App ID {schema.app_id}, в проекте App ID {self.project.app_id}"
+            )
+        schema_items = {it.key: it for it in schema.items}
+        by_api = {it.api_name: it for it in schema.achievements if it.api_name}
+        target = self.project.target_language
+        entries: dict[str, dict[str, str]] = {}
+        extra_unknown: list[str] = []
+        for item in self.project.items:
+            s_item = schema_items.get(item.key)
+            if s_item is None and item.api_name:
+                s_item = by_api.get(item.api_name)
+            if s_item is None:
+                extra_unknown.append(item.key)
+                continue
+            for field_name, state in item.fields():
+                if not state.translatable:
+                    continue
+                slot = getattr(s_item, "title" if field_name == "title" else "desc", None)
+                if slot is None:
+                    continue
+                entries.setdefault(item.key, {})[field_name] = slot.existing_text(target) or ""
+        report = self._apply_imported_entries(
+            entries,
+            source_label=path,
+            format_name="schema",
+            extra_unknown=extra_unknown,
+        )
+        report.update({"app_id": schema.app_id, "language": target})
+        self._after_localization_import(report)
+        return report
+
+    def import_localization_from_catalog(self, path: str) -> dict[str, Any]:
+        """Import a catalog ``translation.json`` into the current project."""
+        if self.project is None:
+            raise RuntimeError("Проект не открыт")
+        path = os.path.abspath(path)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Не удалось прочитать файл перевода каталога: {exc}") from exc
+        if isinstance(raw, dict) and raw.get("format") == FORMAT_NAME:
+            raise ValueError(
+                "Это файл проекта AchLocalizer (project.json). Откройте его командой «Открыть проект…»."
+            )
+        translation = load_catalog_translation(path)
+        if self.project.app_id and str(translation["app_id"]) != str(self.project.app_id):
+            raise ValueError(
+                f"Другая игра: файл каталога для App ID {translation['app_id']}, "
+                f"в проекте App ID {self.project.app_id}"
+            )
+        incoming_lang = normalize_language(translation["language"]) or str(translation["language"])
+        if incoming_lang != self.project.target_language:
+            raise ValueError(
+                f"Язык перевода в файле ({incoming_lang}) не совпадает с целевым языком проекта "
+                f"({self.project.target_language}). Переключите язык перевода в редакторе и повторите импорт."
+            )
+        report = self._apply_imported_entries(
+            translation["entries"],
+            source_label=path,
+            format_name="catalog",
+        )
+        report.update(
+            {
+                "app_id": translation["app_id"],
+                "language": incoming_lang,
+                "version": translation.get("version", ""),
+            }
+        )
+        self._after_localization_import(report)
+        return report
+
+    def import_localization_file(self, path: str) -> dict[str, Any]:
+        """Auto-detect a schema ``.bin`` or catalog ``translation.json`` and import it."""
+        path = os.path.abspath(path)
+        ext = os.path.splitext(path)[1].lower()
+        if ext == ".json":
+            return self.import_localization_from_catalog(path)
+        if ext == ".bin":
+            return self.import_localization_from_schema(path)
+        with open(path, "rb") as fh:
+            head = fh.read(64).lstrip()
+        if head.startswith(b"{"):
+            return self.import_localization_from_catalog(path)
+        return self.import_localization_from_schema(path)
+
+    def import_localization_dialog(self) -> None:
+        if self.project is None:
+            return
+        start = os.path.dirname(self.schema_path) if self.schema_path else ""
+        path, _filter = QFileDialog.getOpenFileName(
+            self,
+            "Импорт текущей локализации",
+            start,
+            "Текущая локализация (*.bin *.json);;Схема Steam (*.bin);;"
+            "Перевод каталога (*.json);;Все файлы (*.*)",
+        )
+        if not path:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            report = self.import_localization_file(path)
+        except Exception as exc:  # noqa: BLE001
+            self._error_box(
+                "Не удалось импортировать локализацию",
+                "Файл не удалось использовать как схему Steam или перевод каталога.",
+                _decode_error_text(exc),
+            )
+            return
+        finally:
+            if QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
+        kind = "схема Steam" if report["format"] == "schema" else "перевод каталога"
+        lines = [
+            "Импорт текущей локализации завершён.",
+            f"Источник: {path}",
+            f"Тип: {kind}; App ID {report.get('app_id') or '—'}; язык {report.get('language', self.project.target_language)}",
+            f"Применено полей: {report['applied']}, без изменений: {report['unchanged']}, пустых: {report['skipped_empty']}",
+            f"Неизвестных ID: {len(report['unknown'])}, неизвестных полей: {len(report['unknown_fields'])}",
+        ]
+        if not report["applied"]:
+            lines.append(
+                "Новых переводов не найдено: в источнике нет непустых строк на языке проекта, "
+                "отличающихся от текущих."
+            )
+        if report["unknown"][:8]:
+            lines.append("Неизвестные ID: " + ", ".join(report["unknown"][:8]))
+        if report["unknown_fields"][:8]:
+            lines.append("Неизвестные поля: " + ", ".join(report["unknown_fields"][:8]))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information if report["applied"] else QMessageBox.Icon.Warning)
+        box.setWindowTitle("Импорт текущей локализации")
+        box.setText("\n".join(lines[:6]))
+        if len(lines) > 6:
+            box.setDetailedText("\n".join(lines[6:]))
+        box.exec()
+        self._set_status(
+            f"Импорт локализации: применено полей {report['applied']}, без изменений {report['unchanged']}"
+        )
 
     def build_to_file_dialog(self) -> None:
         if self.project is None:
