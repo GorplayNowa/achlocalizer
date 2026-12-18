@@ -108,7 +108,7 @@
   `dist/AchLocalizer/AchLocalizer.exe` (~116 МБ), `dist/AchLocalizer-Guard/AchLocalizer-Guard.exe`
   (~18,5 МБ); smoke CLI/Guard/GUI — код 0.
 - GitHub Actions: CI движка зелёный на Windows 3.10/3.12, Linux core и GUI smoke; CI интеграций зелёный
-  (JS/Lua/сборки расширения и плагина). Release workflow успешно собрал и опубликовал релизы по тегам `v1.0.0`/`v1.1.0` и `v0.1.0`.
+  (JS/Lua/сборки расширения и плагина). Release workflow успешно собрал и опубликовал релизы по тегам `v1.0.0`/`v1.1.0` и `v0.1.0`/`v0.1.1`.
 
 ## 4. Где опубликованы релизы
 
@@ -116,7 +116,10 @@
 - Движок v1.0.0: https://github.com/GorplayNowa/achlocalizer/releases/tag/v1.0.0 — ассеты
   `achlocalizer-v1.0.0-windows-gui-x64.zip`, `...-windows-cli-x64.zip`, `...-windows-guard-x64.zip`,
   `...-docs-and-examples.zip`, `SHA256SUMS.txt`.
-- Интеграции: https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.0 — ассеты
+- Интеграции v0.1.1: https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.1 —
+  исправление расширения (поддержка страниц достижений в профилях `/id/<name>/achievements/<appid>`
+  и `/profiles/<id>/achievements/<appid>`), архивы Chrome/Edge, Firefox, Millennium и `SHA256SUMS.txt`.
+- Интеграции v0.1.0: https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.0 — ассеты
   `achlocalizer-extension-chrome-v0.1.0.zip`, `achlocalizer-extension-firefox-v0.1.0.zip`,
   `achlocalizer-millennium-v0.1.0.zip`, `SHA256SUMS.txt`.
 - Каталог (GitHub Pages): https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json

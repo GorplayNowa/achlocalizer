@@ -57,7 +57,7 @@ achlocalizer-integrations (потребители)
   публичного каталога — русские достижения Niko отображаются. После переделки DOM-привязки
   расширение повторно проверено (7/7 достижений, 0 неоднозначных).
 - GitHub Actions (все зелёные на финальных коммитах): движок CI (Windows 3.10/3.12, Linux core, GUI smoke), каталог Catalog (release: validate → sign → Pages deploy; community: validate), интеграции CI (JS/Lua/сборка расширения и Millennium).
-- Релизы опубликованы workflow по тегам: движок `v1.0.0` и `v1.1.0` (GUI/CLI/Guard/доки + SHA256SUMS; в v1.1.0 — GUI-публикация в каталог и импорт текущей локализации), интеграции `v0.1.0` (Chrome/Edge, Firefox, Millennium + SHA256SUMS). Подробности — `FINAL_REPORT.md`.
+- Релизы опубликованы workflow по тегам: движок `v1.0.0` и `v1.1.0` (GUI/CLI/Guard/доки + SHA256SUMS; в v1.1.0 — GUI-публикация в каталог и импорт текущей локализации), интеграции `v0.1.0` и `v0.1.1` (Chrome/Edge, Firefox, Millennium + SHA256SUMS; в v0.1.1 — поддержка страниц достижений в профилях Steam Community). Подробности — `FINAL_REPORT.md`.
 
 ## 4. Риски совместимости и остаточные ограничения
 

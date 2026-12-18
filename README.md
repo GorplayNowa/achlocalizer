@@ -399,7 +399,7 @@ achloc restore --app-id 925950
     "license": "CC-BY-4.0",
     "schema_sha256": ["..."],
     "entries": {
-      "FROG_FAN": {"title": "Фанат лягушек", "description": "Потолкайте лягушек 1000 раз."}
+      "FROG_FAN": {"title": "Фанат лягушек.", "description": "Коснуться лягушек 1000 раз."}
     }
   }
   ```

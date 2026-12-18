@@ -59,8 +59,8 @@
   "schema_sha256": ["598374d03d6f9a2bc925eed40e4d7ecd156b249e9132fc7ea2467d3b5a911c92"],
   "entries": {
     "FROG_FAN": {
-      "title": "Фанат лягушек",
-      "description": "Потолкайте лягушек 1000 раз."
+      "title": "Фанат лягушек.",
+      "description": "Коснуться лягушек 1000 раз."
     }
   }
 }
@@ -201,9 +201,12 @@ merge пересобирает индекс и публикует `catalog/` н�
 
 `achlocalizer-integrations/extension` (Manifest V3, Chrome/Edge/Firefox):
 
-- работает на `steamcommunity.com/stats/<appid>` и `steamcommunity.com/profiles/.../stats/<appid>`;
-- читает `api_name`, название и описание достижений из встроенного SSR-блока `#valve-ssr-data`;
-  каталог не должен хранить английские строки — сопоставление идёт по `api_name`;
+- работает на `steamcommunity.com/achievements/<appid>`, `steamcommunity.com/id/<name>/achievements/<appid>`,
+  `steamcommunity.com/profiles/<id>/achievements/<appid>`, `/stats/*` и старых страницах статистики
+  (поддержка страниц профиля — с версии расширения 0.1.1);
+- читает `api_name`, название и описание достижений из SSR-данных (`#valve-ssr-data` на старых
+  страницах или `window.SSR` через `page-bridge.js` в MAIN world на новых); каталог не должен
+  хранить английские строки — сопоставление идёт по `api_name`;
 - загружает `index.json` и перевод через фоновый service worker (с проверкой SHA-256), кэширует
   в `storage.local`, при недоступности сети использует кэш;
 - заменяет текстовые узлы, сохраняя пробелы, и следит за перерисовкой React через `MutationObserver`;
