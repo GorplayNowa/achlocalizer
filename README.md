@@ -80,6 +80,7 @@ CSV/JSON/YAML для переводчиков, поддержка Weblate (Gette
   (`translation.json`), чтобы исправить или дополнить его.
 - **Публикация в общий каталог из GUI.** Меню **«Каталог» → «Опубликовать в каталог…»** собирает
   `games/<appid>/<lang>.json` и `index.json` для pull request в каталог.
+- **Общий каталог переводов.** Сейчас в подписанном каталоге **14 переводов (250 достижений)**: Here Comes Niko!, Phonopolis, Dark Pals, Gori, At Dead Of Night, What The Dub?!, THE BUTTON, Rental, Dead Watch Demo, Welcome to the Game, Use Your Words и The Jackbox Party Pack 7/8/9. Расширение браузера и плагин Millennium показывают их без изменения файлов Steam; `achloc catalog-install` / `catalog-sync` устанавливают переводы в Steam.
 - **Работа без интернета.** Редактор, сборка, установка и восстановление полностью локальны. Интернет
   нужен только для загрузки из каталога/обновления расширений и (необязательно) для иконок.
 - **Открытый код и свободная лицензия.** MIT; формат каталога и протоколы открыты, сторонние
@@ -263,6 +264,9 @@ QSettings в открытом виде. Загрузку иконок с CDN Ste
 CLI и кроссплатформенное ядро работают (в CI есть Linux-прогон core-тестов). GUI ориентирован на
 Windows; на других ОС возможны отличия шрифтов и поведения системных механизмов. Путь к Steam можно
 указать через `--steam` или `STEAM_PATH`.
+
+**Расширение не переводит страницу достижений / в popup «Кэш каталога пока пуст».**
+После установки или обновления расширения перезагрузите его в `chrome://extensions` / `vivaldi://extensions` («Обновить») и обязательно обновите саму страницу (F5): content script не внедряется в уже открытые вкладки. Поддерживаются и страницы профиля `/id/<name>/achievements/<appid>`, `/profiles/<id>/achievements/<appid>` (с версии 0.1.1). Для диагностики откройте страницу с `?achloc_debug=1` и проверьте консоль.
 
 **Плагин Millennium показывает «столкнулся с ошибками» — что делать?**
 Полностью закройте и снова запустите Steam. Установка/обновление `.star` при запущенном клиенте и
@@ -474,8 +478,8 @@ git push -u origin add-925950-russian
 
 Репозиторий [achlocalizer-integrations](https://github.com/GorplayNowa/achlocalizer-integrations):
 
-- **Расширение (Chrome/Edge 111+, Firefox 128+):** страницы `steamcommunity.com/achievements/<appid>`,
-  `/stats/<appid>`, профили. Привязка DOM-строки достижения к `api_name` по имени, описанию и иконкам
+- **Расширение (Chrome/Edge/Vivaldi, Firefox 128+, версия 0.1.1):** страницы `steamcommunity.com/achievements/<appid>`,
+  `/id/<name>/achievements/<appid>`, `/profiles/<id>/achievements/<appid>`, `/stats/*` и старые страницы статистики. Привязка DOM-строки достижения к `api_name` по имени, описанию и иконкам
   (неоднозначные строки пропускаются — глобальной замены по тексту нет). Проверка подписи каталога и
   SHA-256, кэш, настройки языка/URL. Тесты: `node extension/tests/core.test.cjs`,
   `content.test.cjs`; сборка: `python extension/tools/build_targets.py`.
@@ -486,7 +490,7 @@ git push -u origin add-925950-russian
   `check_backend.py` (lupa + реальный chunk). **После установки `.star` полностью перезапустите
   Steam** (см. «Известные проблемы»).
 - Установка: архивы Chrome/Edge, Firefox и Millennium из
-  [релизов интеграций](https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.0).
+  [релизов интеграций](https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.1).
   Подробно — `extension/README.md`, `millennium/README.md`.
 
 ### Тестирование, CI и релизы
@@ -499,7 +503,7 @@ git push -u origin add-925950-russian
   core, GUI smoke; каталог — `Catalog` (release: validate → sign → Pages; community: validate);
   интеграции — JS/Lua/сборка Chrome+Firefox+Millennium, контрактный тест с каталогом.
 - **Релизы:** по тегу `v*` (`release.yml`): тесты → PyInstaller → smoke frozen exe → ZIP-архивы +
-  `SHA256SUMS.txt` → GitHub Release. Версия сейчас — `1.1.0` (`achlocalizer`), `0.1.0`
+  `SHA256SUMS.txt` → GitHub Release. Версия сейчас — `1.1.0` (`achlocalizer`), `0.1.1`
   (`achlocalizer-integrations`). Проверка перед публикацией обязательна; секреты и приватные ключи
   не коммитятся; крупные изменения — в отдельных ветках/PR.
 - **Аудит:** [docs/AUDIT.md](docs/AUDIT.md) (найденные проблемы и исправления),
