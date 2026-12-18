@@ -59,7 +59,7 @@ FORMAT_VERSION = 1
 
 #: Placeholder for the public GitHub Pages catalog.  Override with
 #: ``ACHLOC_CATALOG_URL`` or the CLI ``--catalog-url`` option.
-DEFAULT_CATALOG_URL = "https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json"
+DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
 
 _ENV_CATALOG_URL = ("ACHLOC_CATALOG_URL", "ACHLOC_CATALOG_URL")
 _ENV_CACHE_DIR = ("ACHLOC_CATALOG_CACHE", "ACHLOC_CATALOG_CACHE")

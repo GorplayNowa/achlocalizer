@@ -135,7 +135,7 @@ achloc catalog-install 925950 --catalog-url https://example.test/catalog/v1/inde
    файл перевода). Загруженное кэшируется в `--cache-dir` (по умолчанию
    `%LOCALAPPDATA%\AchLocalizer\catalog`), проверяется по SHA-256 из индекса;
    при недоступности сети используется кэш. Адрес каталога по умолчанию —
-   `https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json` (переменная окружения
+   `https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json` (переменная окружения
    `ACHLOC_CATALOG_URL` или `--catalog-url`).
 2. Находит исходную схему: `--original` (файл или App ID), иначе `UserGameStatsSchema_<appid>.bin`
    в Steam (`--steam` или автоопределение).
@@ -166,7 +166,7 @@ tools/build_index.py          # только stdlib, тот же формат, �
 
 GitHub Actions на каждый PR валидирует переводы и проверяет, что `index.json` актуален; после
 merge пересобирает индекс и публикует `catalog/` на GitHub Pages. Публичный URL для организации
-`achlocalizer` — `https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json`.
+`achlocalizer` — `https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json`.
 
 ## Расширение браузера
 

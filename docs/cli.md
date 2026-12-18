@@ -239,7 +239,7 @@ achloc catalog-install [APP_ID] [--lang LANG] [--translation-file FILE]
   (по умолчанию Steam онлайн + сторож; `--offline` — автономный режим) и регистрирует в хранителе.
   `-o/--output` — только собрать `.bin` без установки. `--quiet` — тихий режим для установщика
   локализации: при успехе ничего не печатает, при ошибке пишет в stderr и возвращает 1.
-  Адрес каталога по умолчанию — `https://achlocalizer.github.io/achlocalizer-catalog/v1/index.json`
+  Адрес каталога по умолчанию — `https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json`
   (или `ACHLOC_CATALOG_URL` / `--catalog-url`).
 
 ## `backups` и `restore`

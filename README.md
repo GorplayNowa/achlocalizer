@@ -1,5 +1,7 @@
 # AchLocalizer
 
+
+Репозитории проекта: [achlocalizer](https://github.com/GorplayNowa/achlocalizer) · [achlocalizer-catalog](https://github.com/GorplayNowa/achlocalizer-catalog) · [achlocalizer-integrations](https://github.com/GorplayNowa/achlocalizer-integrations). Каталог на GitHub Pages: <https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json>.
 Кроссплатформенный (в первую очередь Windows) инструмент с **графическим интерфейсом** и **командной строкой** для локализации достижений Steam: читает бинарные схемы `UserGameStatsSchema_<App ID>.bin`, показывает достижения и их переводы, позволяет переводить названия и описания (русский язык — полноценный язык перевода наравне с остальными), собирает изменённую схему без потерь, проверяет результат перечитыванием и устанавливает его в Steam с резервной копией и возможностью полного восстановления.
 
 Реализация полностью собственная: парсер/сборщик бинарного формата Valve KeyValues, модель достижений, форматы CSV/JSON/YAML, GUI и CLI написаны с нуля. Код референсных проектов не копировался (см. [docs/research.md](docs/research.md)).
