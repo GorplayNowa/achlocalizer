@@ -544,3 +544,25 @@ def test_cli_guard_commands(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli_module, "remove_autostart", lambda: {"ok": True, "removed": True, "error": ""})
     code, data, _ = run_json(["guard", "--remove-autostart"], capsys)
     assert code == 0 and data["result"]["removed"] is True
+
+
+def test_cli_output_works_with_legacy_codepage(tmp_path):
+    """On en-US Windows (cp1252) Cyrillic output must not crash the CLI."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    schema = Path(__file__).resolve().parents[1] / "examples" / "synthetic" / "UserGameStatsSchema_999001_ru.bin"
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "cp1252"
+    proc = subprocess.run(
+        [sys.executable, "-m", "achlocalizer.cli.main", "validate", str(schema)],
+        capture_output=True,
+        env=env,
+        timeout=60,
+    )
+    out = proc.stdout.decode("utf-8", errors="replace")
+    err = proc.stderr.decode("utf-8", errors="replace")
+    assert proc.returncode == 0, (out, err)
+    assert "корректен" in out
+    assert "\ufffd" not in out and "\ufffd" not in err
