@@ -1,0 +1,219 @@
+format: achlocievement-localization
+format_version: 1
+app_id: '999001'
+gamename: Clockwork Citadel (synthetic)
+source_language: english
+target_language: russian
+schema_file: UserGameStatsSchema_999001.bin
+schema_path: ''
+schema_sha256: 3a7a2543391f7d75bb6b45898580777d779d28aa6b220ca8370dd42e282ae2bb
+stats:
+  items: 9
+  achievements: 7
+  groups: 2
+  fields_total: 16
+  fields_translated: 14
+  fields_same_as_source: 0
+  fields_untranslated: 2
+  fields_unsupported: 0
+  achievements_complete: 6
+  achievements_partial: 0
+  achievements_untranslated: 1
+  achievements_changed: 4
+  items_changed: 5
+items:
+- key: ACH_FIRST_STEP
+  kind: achievement
+  api_name: ACH_FIRST_STEP
+  internal_id: stats/0/bits/0
+  status: complete
+  changed: true
+  title:
+    original: First Step
+    translation: Первый шаг
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+  stat_id: '0'
+  bit_id: '0'
+  hidden: 0
+  icon: first_step.jpg
+  icon_gray: first_step_bw.jpg
+  description:
+    original: Complete the tutorial chapter.
+    translation: Пройдите обучающую главу.
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+- key: ACH_ALCHEMIST
+  kind: achievement
+  api_name: ACH_ALCHEMIST
+  internal_id: stats/0/bits/1
+  status: complete
+  changed: false
+  title:
+    original: Alchemist’s “Morning” — Ёж & Co.
+    translation: «Утро» алхимика — Ёж и Ко
+    status: translated
+    changed: false
+    existing_in_schema: «Утро» алхимика — Ёж и Ко
+    legacy: false
+  stat_id: '0'
+  bit_id: '1'
+  hidden: 1
+  icon: alchemist.jpg
+  icon_gray: alchemist_bw.jpg
+  description:
+    original: 'Brew 10 potions before breakfast: mix «ёж» and — dash — carefully.'
+    translation: 'Сварите 10 зелий до завтрака: аккуратно смешайте «ёж» и — тире — по рецепту.'
+    status: translated
+    changed: false
+    existing_in_schema: 'Сварите 10 зелий до завтрака: аккуратно смешайте «ёж» и — тире — по рецепту.'
+    legacy: false
+- key: ACH_EMPTY_DESC
+  kind: achievement
+  api_name: ACH_EMPTY_DESC
+  internal_id: stats/0/bits/2
+  status: complete
+  changed: true
+  title:
+    original: Silent Watcher
+    translation: Молчаливый наблюдатель
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+  stat_id: '0'
+  bit_id: '2'
+  hidden: 0
+  icon: watcher.jpg
+  description:
+    original: ''
+    translation: Теперь у достижения есть описание.
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+- key: ACH_LONG_TEXT
+  kind: achievement
+  api_name: ACH_LONG_TEXT
+  internal_id: stats/0/bits/3
+  status: complete
+  changed: false
+  title:
+    original: The Whole Story
+    translation: Вся история целиком
+    status: translated
+    changed: false
+    existing_in_schema: Вся история целиком
+    legacy: false
+  stat_id: '0'
+  bit_id: '3'
+  hidden: 0
+  icon: story.jpg
+  description:
+    original: Reach the highest tower of the Clockwork Citadel without losing a single gear, then return to the Archivist and tell him the whole story from the beginning to the end.
+    translation: Доберитесь до самой высокой башни Часовой цитадели, не потеряв ни одной шестерёнки, а затем вернитесь к Архивариусу и расскажите ему всю историю с начала и до конца — подробно, с ёлками, «кавычками», тире — и ничего не забудьте.
+    status: translated
+    changed: false
+    existing_in_schema: Доберитесь до самой высокой башни Часовой цитадели, не потеряв ни одной шестерёнки, а затем вернитесь к Архивариусу и расскажите ему всю историю с начала и до конца — подробно, с ёлками, «кавычками», тире — и ничего не забудьте.
+    legacy: false
+- key: ACH_NO_RUSSIAN_YET
+  kind: achievement
+  api_name: ACH_NO_RUSSIAN_YET
+  internal_id: stats/0/bits/4
+  status: complete
+  changed: true
+  title:
+    original: Beyond the Clockwork Gate
+    translation: За механическими вратами
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+  stat_id: '0'
+  bit_id: '4'
+  hidden: 2
+  icon: gate.jpg
+  icon_gray: gate_bw.jpg
+  description:
+    original: Enter the gate that only opens at midnight.
+    translation: Войдите во врата, которые открываются только в полночь.
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+- key: ACH_LEGACY_NOTES
+  kind: achievement
+  api_name: ACH_LEGACY_NOTES
+  internal_id: stats/0/bits/5
+  status: untranslated
+  changed: false
+  title:
+    original: Old Ledger
+    translation: ''
+    status: untranslated
+    changed: false
+    existing_in_schema: ''
+    legacy: false
+  stat_id: '0'
+  bit_id: '5'
+  hidden: 0
+  description:
+    original: Read the old ledger.
+    translation: ''
+    status: untranslated
+    changed: false
+    existing_in_schema: ''
+    legacy: false
+- key: ACH_JUNK_VALUE
+  kind: achievement
+  api_name: ACH_JUNK_VALUE
+  internal_id: stats/0/bits/6
+  status: complete
+  changed: true
+  title:
+    original: Junk Slot
+    translation: Слот с мусором
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+  stat_id: '0'
+  bit_id: '6'
+  hidden: 0
+  description:
+    original: Find the junk value.
+    translation: Найдите мусорное значение.
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false
+- key: __group__/1
+  kind: group
+  api_name: ''
+  internal_id: groups/1
+  status: complete
+  changed: false
+  title:
+    original: Basics
+    translation: Основы
+    status: translated
+    changed: false
+    existing_in_schema: Основы
+    legacy: false
+- key: __group__/2
+  kind: group
+  api_name: ''
+  internal_id: groups/2
+  status: complete
+  changed: true
+  title:
+    original: Secrets
+    translation: Секреты
+    status: translated
+    changed: true
+    existing_in_schema: ''
+    legacy: false

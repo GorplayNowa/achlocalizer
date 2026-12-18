@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "achlocalizer"
+version = "1.0.0"
+description = "AchLocalizer — lossless localization of Steam achievement schemas (UserGameStatsSchema_*.bin) with GUI, CLI and batch automation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "AchLocalizer contributors" }]
+keywords = ["steam", "achievements", "localization", "russian", "valve", "keyvalues"]
+dependencies = [
+    "PySide6>=6.5",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "pyinstaller>=6.0"]
+
+[project.scripts]
+achloc = "achlocalizer.cli.main:main"
+
+[project.gui-scripts]
+achlocalizer = "achlocalizer.ui.app:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+achlocalizer = ["assets/*", "assets/ui/*", "assets/fonts/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

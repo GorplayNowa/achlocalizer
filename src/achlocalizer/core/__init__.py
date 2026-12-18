@@ -1,0 +1,51 @@
+"""Core package: lossless binary KeyValues, Steam schema model, backup/install."""
+
+from .kv import (
+    KVEntry,
+    KVError,
+    KVFile,
+    KVObject,
+    KVParseError,
+    KVStringCodec,
+    KVType,
+    KVValue,
+    diff_kv,
+    parse_kv_binary,
+    serialize_kv_binary,
+)
+from .schema import (
+    Achievement,
+    BuildResult,
+    ChangeRecord,
+    GroupName,
+    SteamSchema,
+    TextSlot,
+    VerificationReport,
+    apply_translations,
+    diff_schemas,
+    validate_bytes,
+)
+
+__all__ = [
+    "KVEntry",
+    "KVError",
+    "KVFile",
+    "KVObject",
+    "KVParseError",
+    "KVStringCodec",
+    "KVType",
+    "KVValue",
+    "diff_kv",
+    "parse_kv_binary",
+    "serialize_kv_binary",
+    "Achievement",
+    "BuildResult",
+    "ChangeRecord",
+    "GroupName",
+    "SteamSchema",
+    "TextSlot",
+    "VerificationReport",
+    "apply_translations",
+    "diff_schemas",
+    "validate_bytes",
+]

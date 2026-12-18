@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.venv/
+_smoke*.py
+_probe*.py
+_check_core.py
+*.tmp
+
+# Local workspace / agent memory (never published)
+AGENTS.md
+STATE.md
+DECISIONS.md
+TASK.md
+.secrets/
+*.log
+.idea/
+.vscode/

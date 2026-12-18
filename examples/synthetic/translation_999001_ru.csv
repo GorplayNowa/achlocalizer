@@ -1,0 +1,17 @@
+﻿app_id,key,api_name,internal_id,field,source_language,target_language,original,translation,status,changed
+999001,ACH_FIRST_STEP,ACH_FIRST_STEP,stats/0/bits/0,title,english,russian,First Step,Первый шаг,translated,yes
+999001,ACH_FIRST_STEP,ACH_FIRST_STEP,stats/0/bits/0,description,english,russian,Complete the tutorial chapter.,Пройдите обучающую главу.,translated,yes
+999001,ACH_ALCHEMIST,ACH_ALCHEMIST,stats/0/bits/1,title,english,russian,Alchemist’s “Morning” — Ёж & Co.,«Утро» алхимика — Ёж и Ко,translated,no
+999001,ACH_ALCHEMIST,ACH_ALCHEMIST,stats/0/bits/1,description,english,russian,Brew 10 potions before breakfast: mix «ёж» and — dash — carefully.,Сварите 10 зелий до завтрака: аккуратно смешайте «ёж» и — тире — по рецепту.,translated,no
+999001,ACH_EMPTY_DESC,ACH_EMPTY_DESC,stats/0/bits/2,title,english,russian,Silent Watcher,Молчаливый наблюдатель,translated,yes
+999001,ACH_EMPTY_DESC,ACH_EMPTY_DESC,stats/0/bits/2,description,english,russian,,Теперь у достижения есть описание.,translated,yes
+999001,ACH_LONG_TEXT,ACH_LONG_TEXT,stats/0/bits/3,title,english,russian,The Whole Story,Вся история целиком,translated,no
+999001,ACH_LONG_TEXT,ACH_LONG_TEXT,stats/0/bits/3,description,english,russian,"Reach the highest tower of the Clockwork Citadel without losing a single gear, then return to the Archivist and tell him the whole story from the beginning to the end.","Доберитесь до самой высокой башни Часовой цитадели, не потеряв ни одной шестерёнки, а затем вернитесь к Архивариусу и расскажите ему всю историю с начала и до конца — подробно, с ёлками, «кавычками», тире — и ничего не забудьте.",translated,no
+999001,ACH_NO_RUSSIAN_YET,ACH_NO_RUSSIAN_YET,stats/0/bits/4,title,english,russian,Beyond the Clockwork Gate,За механическими вратами,translated,yes
+999001,ACH_NO_RUSSIAN_YET,ACH_NO_RUSSIAN_YET,stats/0/bits/4,description,english,russian,Enter the gate that only opens at midnight.,"Войдите во врата, которые открываются только в полночь.",translated,yes
+999001,ACH_LEGACY_NOTES,ACH_LEGACY_NOTES,stats/0/bits/5,title,english,russian,Old Ledger,,untranslated,no
+999001,ACH_LEGACY_NOTES,ACH_LEGACY_NOTES,stats/0/bits/5,description,english,russian,Read the old ledger.,,untranslated,no
+999001,ACH_JUNK_VALUE,ACH_JUNK_VALUE,stats/0/bits/6,title,english,russian,Junk Slot,Слот с мусором,translated,yes
+999001,ACH_JUNK_VALUE,ACH_JUNK_VALUE,stats/0/bits/6,description,english,russian,Find the junk value.,Найдите мусорное значение.,translated,yes
+999001,__group__/1,,groups/1,title,english,russian,Basics,Основы,translated,no
+999001,__group__/2,,groups/2,title,english,russian,Secrets,Секреты,translated,yes
