@@ -56,8 +56,8 @@ achlocalizer-integrations (потребители)
 - Живые проверки: плагин Millennium в Steam 3.7.0 и расширение в Edge 159 против подписанного
   публичного каталога — русские достижения Niko отображаются. После переделки DOM-привязки
   расширение повторно проверено (7/7 достижений, 0 неоднозначных).
-- GitHub Actions: движок CI (Windows 3.10/3.12, Linux core, GUI smoke), каталог Catalog, интеграции CI.
-- Релизы: см. `FINAL_REPORT.md` (создаются по тегам `v*`).
+- GitHub Actions (все зелёные на финальных коммитах): движок CI (Windows 3.10/3.12, Linux core, GUI smoke), каталог Catalog (release: validate → sign → Pages deploy; community: validate), интеграции CI (JS/Lua/сборка расширения и Millennium).
+- Релизы опубликованы workflow по тегам: движок `v1.0.0` (GUI/CLI/Guard/доки + SHA256SUMS), интеграции `v0.1.0` (Chrome/Edge, Firefox, Millennium + SHA256SUMS). Подробности — `FINAL_REPORT.md`.
 
 ## 4. Риски совместимости и остаточные ограничения
 

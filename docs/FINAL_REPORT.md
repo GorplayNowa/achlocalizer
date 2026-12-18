@@ -107,12 +107,16 @@
   `dist/AchLocalizer/AchLocalizer.exe` (~116 МБ), `dist/AchLocalizer-Guard/AchLocalizer-Guard.exe`
   (~18,5 МБ); smoke CLI/Guard/GUI — код 0.
 - GitHub Actions: CI движка зелёный на Windows 3.10/3.12, Linux core и GUI smoke; CI интеграций зелёный
-  (JS/Lua/сборки расширения и плагина). Релизы создаются workflow по тегам `v*`.
+  (JS/Lua/сборки расширения и плагина). Release workflow успешно собрал и опубликовал оба релиза по тегам `v1.0.0` и `v0.1.0`.
 
 ## 4. Где опубликованы релизы
 
-- Движок: https://github.com/GorplayNowa/achlocalizer/releases (тег `v1.0.0`).
-- Интеграции: https://github.com/GorplayNowa/achlocalizer-integrations/releases (тег `v0.1.0`).
+- Движок: https://github.com/GorplayNowa/achlocalizer/releases/tag/v1.0.0 — ассеты
+  `achlocalizer-v1.0.0-windows-gui-x64.zip`, `...-windows-cli-x64.zip`, `...-windows-guard-x64.zip`,
+  `...-docs-and-examples.zip`, `SHA256SUMS.txt`.
+- Интеграции: https://github.com/GorplayNowa/achlocalizer-integrations/releases/tag/v0.1.0 — ассеты
+  `achlocalizer-extension-chrome-v0.1.0.zip`, `achlocalizer-extension-firefox-v0.1.0.zip`,
+  `achlocalizer-millennium-v0.1.0.zip`, `SHA256SUMS.txt`.
 - Каталог (GitHub Pages): https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json
   и подпись `.sig`. Отдельный GitHub Release каталога не создавался (каталог версионируется коммитами
   в `release`; релизные артефакты — подписанный Pages-каталог).
