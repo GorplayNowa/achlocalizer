@@ -31,10 +31,12 @@ from achlocalizer.localization.project import LocalizationProject
 def make_translation(**overrides):
     data = {
         "format": TRANSLATION_FORMAT,
-        "format_version": 1,
+        "format_version": 2,
         "app_id": "999001",
         "game": "Clockwork Citadel (synthetic)",
         "language": "russian",
+        "profile_id": "test-ru",
+        "team": "Test Team",
         "source_language": "english",
         "version": "1.0.0",
         "updated_at": "2026-12-18T10:00:00Z",
@@ -68,7 +70,7 @@ def make_project() -> LocalizationProject:
 # ======================================================================
 def test_normalize_translation_valid_and_canonical():
     normalized = normalize_translation(make_translation())
-    assert normalized["format"] == TRANSLATION_FORMAT and normalized["format_version"] == 1
+    assert normalized["format"] == TRANSLATION_FORMAT and normalized["format_version"] == 2
     assert normalized["app_id"] == "999001" and normalized["language"] == "russian"
     assert normalized["entries"]["ACH_FIRST_STEP"]["title"] == "Первый шаг"
     assert normalized["entries"]["ACH_NO_RUSSIAN_YET"] == {"title": "Секрет"}
@@ -87,7 +89,7 @@ def test_normalize_translation_rejects_invalid_documents():
     with pytest.raises(CatalogError, match="Неизвестный формат"):
         normalize_translation(make_translation(format="other"))
     with pytest.raises(CatalogError, match="версия"):
-        normalize_translation(make_translation(format_version=2))
+        normalize_translation(make_translation(format_version=1))
     with pytest.raises(CatalogError, match="App ID"):
         normalize_translation(make_translation(app_id="abc"))
     with pytest.raises(CatalogError, match="App ID перевода"):
@@ -190,7 +192,21 @@ def test_load_and_write_translation_file_roundtrip(tmp_path):
 # ======================================================================
 def _write_catalog(root, *translations):
     for translation in translations:
-        path = os.path.join(root, "games", translation["app_id"], f"{translation['language']}.json")
+        profile_id = translation["profile_id"]
+        team_dir = os.path.join(root, "teams", profile_id)
+        profile_path = os.path.join(team_dir, "profile.json")
+        if not os.path.exists(profile_path):
+            os.makedirs(team_dir, exist_ok=True)
+            profile = {
+                "format": "achlocalizer-profile", "format_version": 1,
+                "id": profile_id, "team": translation["team"], "language": translation["language"],
+                "created_at": translation.get("updated_at") or "2026-12-18T00:00:00Z",
+                "description": "", "license": translation.get("license", ""),
+                "rules_url": "", "glossary_url": "",
+            }
+            with open(profile_path, "w", encoding="utf-8") as fh:
+                json.dump(profile, fh, ensure_ascii=False, indent=2)
+        path = os.path.join(team_dir, "games", f"{translation['app_id']}.json")
         write_translation_file(path, translation)
     return root
 
@@ -200,17 +216,17 @@ def test_build_catalog_index_and_errors(tmp_path):
         str(tmp_path / "catalog"),
         normalize_translation(make_translation()),
         normalize_translation(
-            make_translation(app_id="620", game="Portal 2", language="english", entries={"ACH_A": {"title": "A"}})
+            make_translation(app_id="620", game="Portal 2", language="english", profile_id="test-en", team="Test EN", entries={"ACH_A": {"title": "A"}})
         ),
     )
     index_path = os.path.join(root, "index.json")
     index = write_catalog_index(root, output_path=index_path, base_url="https://example.test/catalog/v1/", generated_at="2026-12-18T00:00:00Z")
-    assert index["format"] == CATALOG_FORMAT and index["format_version"] == 1
+    assert index["format"] == CATALOG_FORMAT and index["format_version"] == 2
     assert index["generated_at"] == "2026-12-18T00:00:00Z"
     assert index["base_url"] == "https://example.test/catalog/v1/"
     assert len(index["entries"]) == 2
     first = index["entries"][0]
-    assert first["app_id"] == "620" and first["language"] == "english" and first["path"] == "games/620/english.json"
+    assert first["app_id"] == "620" and first["language"] == "english" and first["path"] == "teams/test-en/games/620.json"
     assert first["achievements"] == 1 and first["fields"] == 1
     raw = open(os.path.join(root, first["path"]), "rb").read()
     assert first["sha256"] == sha256_bytes(raw) and first["size"] == len(raw)
@@ -220,20 +236,24 @@ def test_build_catalog_index_and_errors(tmp_path):
 
     # Invalid file -> CatalogError naming the file
     bad_root = str(tmp_path / "bad_catalog")
-    bad_path = os.path.join(bad_root, "games", "620", "russian.json")
+    bad_path = os.path.join(bad_root, "teams", "test-ru", "games", "620.json")
+    os.makedirs(os.path.dirname(bad_path), exist_ok=True)
+    json.dump({"format": "achlocalizer-profile", "format_version": 1, "id": "test-ru", "team": "Test Team", "language": "russian", "created_at": "2026-12-18T00:00:00Z"}, open(os.path.join(bad_root, "teams", "test-ru", "profile.json"), "w", encoding="utf-8"))
     os.makedirs(os.path.dirname(bad_path), exist_ok=True)
     with open(bad_path, "w", encoding="utf-8") as fh:
         json.dump({"format": "nope"}, fh)
-    with pytest.raises(CatalogError, match="620/russian.json"):
+    with pytest.raises(CatalogError, match="620.json"):
         build_catalog_index(bad_root)
     with pytest.raises(CatalogError, match="не найдена"):
         build_catalog_index(str(tmp_path / "missing"))
     # app id mismatch with folder / filename
     wrong_root = str(tmp_path / "wrong")
-    wrong_path = os.path.join(wrong_root, "games", "620", "russian.json")
+    wrong_path = os.path.join(wrong_root, "teams", "test-ru", "games", "620.json")
+    os.makedirs(os.path.join(wrong_root, "teams", "test-ru"), exist_ok=True)
+    json.dump({"format": "achlocalizer-profile", "format_version": 1, "id": "test-ru", "team": "Test Team", "language": "russian", "created_at": "2026-12-18T00:00:00Z"}, open(os.path.join(wrong_root, "teams", "test-ru", "profile.json"), "w", encoding="utf-8"))
     os.makedirs(os.path.dirname(wrong_path), exist_ok=True)
     json.dump(make_translation(app_id="999001", language="russian"), open(wrong_path, "w", encoding="utf-8"), ensure_ascii=False)
-    with pytest.raises(CatalogError, match="не совпадает с папкой"):
+    with pytest.raises(CatalogError, match="не совпадает"):
         build_catalog_index(wrong_root)
 
 
@@ -244,9 +264,9 @@ def build_fake_catalog(tmp_path):
     root = _write_catalog(str(tmp_path / "catalog"), normalize_translation(make_translation()))
     index = write_catalog_index(root, output_path=os.path.join(root, "index.json"), generated_at="2026-12-18T00:00:00Z")
     files = {
-        "https://example.test/catalog/v1/index.json": open(os.path.join(root, "index.json"), "rb").read(),
-        "https://example.test/catalog/v1/games/999001/russian.json": open(
-            os.path.join(root, "games", "999001", "russian.json"), "rb"
+        "https://example.test/catalog/v2/index.json": open(os.path.join(root, "index.json"), "rb").read(),
+        "https://example.test/catalog/v2/teams/test-ru/games/999001.json": open(
+            os.path.join(root, "teams", "test-ru", "games", "999001.json"), "rb"
         ).read(),
     }
     return index, files
@@ -263,21 +283,21 @@ def test_catalog_client_fetch_find_translation_and_cache(tmp_path):
         return files[url]
 
     client = CatalogClient(
-        "https://example.test/catalog/v1/index.json", cache_dir=str(tmp_path / "cache"), fetcher=fetcher
+        "https://example.test/catalog/v2/index.json", cache_dir=str(tmp_path / "cache"), fetcher=fetcher
     )
     entries = client.find("999001", language="russian")
-    assert len(entries) == 1 and entries[0]["language"] == "russian" and calls == ["https://example.test/catalog/v1/index.json"]
+    assert len(entries) == 1 and entries[0]["language"] == "russian" and calls == ["https://example.test/catalog/v2/index.json"]
     # index cached: second call doesn't hit network
     assert client.index()["entries"] == client.index()["entries"] and len(calls) == 1
     translation = client.get_translation(entries[0])
     assert translation["entries"]["ACH_FIRST_STEP"]["title"] == "Первый шаг"
-    assert calls[-1].endswith("/games/999001/russian.json")
+    assert calls[-1].endswith("/teams/test-ru/games/999001.json")
     # translation cached by sha256
     assert client.get_translation(entries[0])["app_id"] == "999001" and len(calls) == 2
     # find another language / unknown app
     assert client.find("999001", language="english") == []
     assert client.find("620") == []
-    assert client.translation_url(entries[0]).endswith("/games/999001/russian.json")
+    assert client.translation_url(entries[0]).endswith("/teams/test-ru/games/999001.json")
 
 
 def test_catalog_client_checks_checksum_and_falls_back_to_cache(tmp_path):
@@ -289,19 +309,19 @@ def test_catalog_client_checks_checksum_and_falls_back_to_cache(tmp_path):
         calls.append(url)
         if state["fail"]:
             raise CatalogError("network down")
-        if state["corrupt"] and url.endswith("russian.json"):
+        if state["corrupt"] and url.endswith("999001.json"):
             return b'{"format":"broken"}'
         return files[url]
 
     client = CatalogClient(
-        "https://example.test/catalog/v1/index.json", cache_dir=str(tmp_path / "cache"), fetcher=fetcher
+        "https://example.test/catalog/v2/index.json", cache_dir=str(tmp_path / "cache"), fetcher=fetcher
     )
     entry = client.find("999001")[0]
     client.get_translation(entry)
     # corrupt download for a fresh cache: rejected by sha256
     state["corrupt"] = True
     other_cache = CatalogClient(
-        "https://example.test/catalog/v1/index.json",
+        "https://example.test/catalog/v2/index.json",
         cache_dir=str(tmp_path / "cache2"),
         fetcher=lambda url: files[url] if url.endswith("index.json") else b"broken",
     )
@@ -309,11 +329,11 @@ def test_catalog_client_checks_checksum_and_falls_back_to_cache(tmp_path):
         other_cache.get_translation(entry)
     # network down: cached index and translation still work
     state["fail"] = True
-    assert client.find("999001")[0]["path"] == "games/999001/russian.json"
+    assert client.find("999001")[0]["path"] == "teams/test-ru/games/999001.json"
     assert client.get_translation(entry)["app_id"] == "999001"
     # network down with empty cache: clear error
     offline = CatalogClient(
-        "https://example.test/catalog/v1/index.json",
+        "https://example.test/catalog/v2/index.json",
         cache_dir=str(tmp_path / "empty"),
         fetcher=lambda url: (_ for _ in ()).throw(CatalogError("network down")),
     )
@@ -356,19 +376,19 @@ def test_cli_catalog_bundle_and_index(tmp_path, capsys):
     out = capsys.readouterr().out
     data = json.loads(out)
     assert code == 0 and data["ok"] is True and data["app_id"] == "999001"
-    bundle_path = os.path.join(str(catalog_root), "games", "999001", "russian.json")
+    bundle_path = os.path.join(str(catalog_root), "teams", "default", "games", "999001.json")
     assert data["path"] == bundle_path and os.path.isfile(bundle_path)
     assert data["achievements"] == 1 and data["fields"] == 2
     translation = load_translation_file(bundle_path)
     assert translation["entries"] == {"ACH_FIRST_STEP": {"title": "Первый шаг", "description": "Описание первого шага."}}
     assert translation["authors"] == ["Tester"] and translation["license"] == "CC-BY-4.0"
 
-    code, data = _run_cli_json(cli_main, ["catalog-index", str(catalog_root), "--base-url", "https://example.test/v1/"], capsys)
+    code, data = _run_cli_json(cli_main, ["catalog-index", str(catalog_root), "--base-url", "https://example.test/v2/"], capsys)
     assert code == 0 and data["ok"] is True and data["entries"] == 1
     index_path = os.path.join(str(catalog_root), "index.json")
     index = json.loads(open(index_path, encoding="utf-8").read())
     assert index["entries"][0]["sha256"] == data["index"]["entries"][0]["sha256"]
-    assert index["base_url"] == "https://example.test/v1/"
+    assert index["base_url"] == "https://example.test/v2/"
 
 
 def _run_cli_json(cli_main, args, capsys):
@@ -577,14 +597,14 @@ def test_catalog_client_verifies_ed25519_signature(tmp_path):
     assert verify_index_signature(index_bytes, signature, pub.hex()) is True
     assert verify_index_signature(index_bytes + b" ", signature, pub.hex()) is False
 
-    translation_bytes = open(os.path.join(catalog_root, "games", "999001", "russian.json"), "rb").read()
+    translation_bytes = open(os.path.join(catalog_root, "teams", "test-ru", "games", "999001.json"), "rb").read()
     files = {
-        "https://signed.test/v1/index.json": index_bytes,
-        "https://signed.test/v1/index.json.sig": signature.encode("ascii"),
-        "https://signed.test/v1/games/999001/russian.json": translation_bytes,
+        "https://signed.test/v2/index.json": index_bytes,
+        "https://signed.test/v2/index.json.sig": signature.encode("ascii"),
+        "https://signed.test/v2/teams/test-ru/games/999001.json": translation_bytes,
     }
     client = CatalogClient(
-        "https://signed.test/v1/index.json", cache_dir=str(tmp_path / "cache"), fetcher=lambda url: files[url],
+        "https://signed.test/v2/index.json", cache_dir=str(tmp_path / "cache"), fetcher=lambda url: files[url],
         require_signature=True, public_key_hex=pub.hex(),
     )
     entry = client.find("999001", language="russian")[0]
@@ -592,9 +612,9 @@ def test_catalog_client_verifies_ed25519_signature(tmp_path):
 
     # tampered index with the old signature is rejected
     tampered = dict(files)
-    tampered["https://signed.test/v1/index.json"] = index_bytes.replace(b'"game": "Clockwork Citadel (synthetic)"', b'"game": "Evil"')
+    tampered["https://signed.test/v2/index.json"] = index_bytes.replace(b'"game": "Clockwork Citadel (synthetic)"', b'"game": "Evil"')
     bad = CatalogClient(
-        "https://signed.test/v1/index.json", cache_dir=str(tmp_path / "cache2"), fetcher=lambda url: tampered[url],
+        "https://signed.test/v2/index.json", cache_dir=str(tmp_path / "cache2"), fetcher=lambda url: tampered[url],
         require_signature=True, public_key_hex=pub.hex(),
     )
     with pytest.raises(CatalogError, match="Подпись каталога"):
@@ -602,7 +622,7 @@ def test_catalog_client_verifies_ed25519_signature(tmp_path):
 
     # missing signature is rejected when required
     no_sig = CatalogClient(
-        "https://signed.test/v1/index.json", cache_dir=str(tmp_path / "cache3"),
+        "https://signed.test/v2/index.json", cache_dir=str(tmp_path / "cache3"),
         fetcher=lambda url: files[url] if not url.endswith(".sig") else (_ for _ in ()).throw(CatalogError("404")),
         require_signature=True, public_key_hex=pub.hex(),
     )

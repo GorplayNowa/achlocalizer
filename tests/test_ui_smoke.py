@@ -677,7 +677,7 @@ def test_gui_publish_to_catalog_dialog_and_bundle(qapp, tmp_path, demo_bytes):
         assert win.act_import_current.isEnabled() is True
         win.table.item(0, COL_TR_TITLE).setText("Первый шаг из GUI")
 
-        catalog_root = tmp_path / "achlocalizer-catalog" / "catalog" / "v1"
+        catalog_root = tmp_path / "achlocalizer-catalog" / "catalog" / "v2"
         dlg = PublishDialog(
             win,
             app_id="999001",
@@ -701,7 +701,7 @@ def test_gui_publish_to_catalog_dialog_and_bundle(qapp, tmp_path, demo_bytes):
             description="Проверка публикации",
         )
         assert result["ok"] is True
-        assert result["rel_path"].replace("\\", "/") == "games/999001/russian.json"
+        assert result["rel_path"].replace("\\", "/") == "teams/default/games/999001.json"
         assert os.path.isfile(result["path"]) and os.path.isfile(result["index_path"])
         translation = load_translation_file(result["path"])
         assert translation["app_id"] == "999001" and translation["language"] == "russian"
@@ -716,7 +716,8 @@ def test_gui_publish_to_catalog_dialog_and_bundle(qapp, tmp_path, demo_bytes):
 
         # An existing unrelated file in the catalog folder must make index rebuild fail
         # without leaving a broken translation/index for the new item.
-        other = catalog_root / "games" / "999001" / "german.json"
+        (catalog_root / "teams" / "default" / "games").mkdir(parents=True, exist_ok=True)
+        other = catalog_root / "teams" / "default" / "games" / "german.json"
         other.write_text("{bad json", encoding="utf-8")
         try:
             win.publish_to_catalog(str(catalog_root), version="1.3.0", authors=["Тестер"])
