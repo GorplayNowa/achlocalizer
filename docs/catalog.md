@@ -80,7 +80,7 @@
 
 ## Публикация и импорт в GUI
 
-- **«Каталог» → «Опубликовать в каталог…»**: диалог с папкой `catalog/v1`, названием игры, версией,
+- **«Каталог» → «Опубликовать в каталог…»**: диалог с папкой `catalog/v2`, названием игры, версией,
   лицензией, авторами и описанием. Создаёт `teams/<profile_id>/games/<appid>.json` (только переведённые поля,
   без исходной схемы и английских текстов) и по флажку пересобирает `index.json`; показывает SHA-256
   и следующие шаги (validate, PR в `community`).
@@ -94,7 +94,7 @@
 ### `catalog-bundle` — собрать файл для каталога из проекта
 
 ```powershell
-achloc catalog-bundle project.json --out catalog/v1 `
+achloc catalog-bundle project.json --out catalog/v2 `
     --version 1.0.0 --license CC-BY-4.0 --author "Ваше имя" `
     --updated-at 2026-12-18T12:00:00Z --game "Название игры" --json
 ```
@@ -105,7 +105,7 @@ achloc catalog-bundle project.json --out catalog/v1 `
 ### `catalog-index` — проверить переводы и собрать `index.json`
 
 ```powershell
-achloc catalog-index catalog/v1 --json
+achloc catalog-index catalog/v2 --json
 ```
 
 Сканирует `games/*/*.json`, проверяет каждый файл, считает SHA-256/размер и записывает
@@ -137,7 +137,7 @@ achloc catalog-install 925950 --lang russian --offline --no-relaunch
 achloc catalog-install 925950 --original schema.bin -o out.bin
 
 # из собственного зеркала каталога:
-achloc catalog-install 925950 --catalog-url https://example.test/catalog/v1/index.json --cache-dir C:\cache
+achloc catalog-install 925950 --catalog-url https://example.test/catalog/v2/index.json --cache-dir C:\cache
 ```
 
 Что делает команда:
@@ -185,9 +185,9 @@ stderr и возвращает код 1. `--json` печатает полный 
 Структура репозитория `achlocalizer-catalog`:
 
 ```
-catalog/v1/index.json
-catalog/v1/games/<appid>/<language>.json
-catalog/v1/.nojekyll
+catalog/v2/index.json
+catalog/v2/games/<appid>/<language>.json
+catalog/v2/.nojekyll
 tools/validate_catalog.py     # только stdlib
 tools/build_index.py          # только stdlib, тот же формат, что в движке
 .github/workflows/catalog.yml # валидация PR, сборка индекса, деплой GitHub Pages

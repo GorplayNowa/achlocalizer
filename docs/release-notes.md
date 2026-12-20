@@ -1,5 +1,26 @@
 # AchLocalizer release notes
 
+## v2.0.0 — 2026-12-20
+
+### Изменено
+- **Каталог v2 с профилями команд.** Записи каталога теперь лежат в
+  `catalog/v2/teams/<profile_id>/profile.json` и `teams/<profile_id>/games/<appid>.json`;
+  у игры может быть несколько вариантов перевода. Выбор: ручной выбор для игры → команда по
+  умолчанию → установленный в Steam вариант → первый профиль по `created_at`.
+- `catalog-bundle` принимает `--profile` и `--team`; `catalog-install`/`catalog-sync` — `--profile`;
+  установка записывает манифест `%LOCALAPPDATA%\AchLocalizer\installed.json` с профилем.
+- `catalog-install`/`catalog-sync` и `catalog-index` работают с каталогом v2.
+- Публикация из GUI пишет файл в `catalog/v2/teams/<profile>/games/<appid>.json`.
+- Обновлены интеграции: плагин Millennium и расширение читают каталог v2, показывают выбор команды
+  рядом с достижениями (включая раскрытый список достижений), поддерживают «Оригинал» и настройку
+  «Команда по умолчанию».
+
+### Добавлено
+- **Библиотека команды (`achlocalizer-library`)** в API/CLI: один файл на все игры команды, только
+  переведённые/изменённые строки. Команды `library-init`, `library-status`, `library-set`,
+  `library-export`, `library-publish`.
+- Обновлены тесты и документация (`docs/catalog.md`).
+
 ## v1.1.0 — 2026-12-18
 
 ### Добавлено

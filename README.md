@@ -5,7 +5,7 @@
 интеграции для браузера и клиента Steam.
 
 - Движок и GUI: этот репозиторий, [github.com/GorplayNowa/achlocalizer](https://github.com/GorplayNowa/achlocalizer)
-- Каталог переводов: [github.com/GorplayNowa/achlocalizer-catalog](https://github.com/GorplayNowa/achlocalizer-catalog) · [GitHub Pages](https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json)
+- Каталог переводов: [github.com/GorplayNowa/achlocalizer-catalog](https://github.com/GorplayNowa/achlocalizer-catalog) · [GitHub Pages](https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json)
 - Расширение браузера и плагин Millennium: [github.com/GorplayNowa/achlocalizer-integrations](https://github.com/GorplayNowa/achlocalizer-integrations)
 - **Скачать:** [GitHub Releases](https://github.com/GorplayNowa/achlocalizer/releases) — Windows x64 без Python (GUI, CLI, хранитель, документация). Сборки не подписаны сертификатом — проверяйте `SHA256SUMS.txt`.
 
@@ -61,7 +61,7 @@ CSV/JSON/YAML для переводчиков, поддержка Weblate (Gette
 и проверкой целостности, а также фоновый хранитель, который не даёт Steam затереть перевод и не
 откатывает новую схему после обновления игры.
 
-**Версия:** 1.1.0 · **Платформа:** Windows (основная), кроссплатформенное ядро и CLI.
+**Версия:** 2.0.0 · **Платформа:** Windows (основная), кроссплатформенное ядро и CLI.
 
 ### Плюсы
 
@@ -80,7 +80,7 @@ CSV/JSON/YAML для переводчиков, поддержка Weblate (Gette
   (`translation.json`), чтобы исправить или дополнить его.
 - **Публикация в общий каталог из GUI.** Меню **«Каталог» → «Опубликовать в каталог…»** собирает
   `games/<appid>/<lang>.json` и `index.json` для pull request в каталог.
-- **Общий каталог переводов.** Сейчас в подписанном каталоге **14 переводов (250 достижений)**: Here Comes Niko!, Phonopolis, Dark Pals, Gori, At Dead Of Night, What The Dub?!, THE BUTTON, Rental, Dead Watch Demo, Welcome to the Game, Use Your Words и The Jackbox Party Pack 7/8/9. Расширение браузера и плагин Millennium показывают их без изменения файлов Steam; `achloc catalog-install` / `catalog-sync` устанавливают переводы в Steam.
+- **Общий каталог переводов.** Сейчас в подписанном каталоге **17 переводов (368 достижений)**: Here Comes Niko!, Phonopolis, Dark Pals, Gori, At Dead Of Night, What The Dub?!, THE BUTTON, Rental, Dead Watch Demo, Welcome to the Game, Use Your Words и The Jackbox Party Pack 7/8/9. Расширение браузера и плагин Millennium показывают их без изменения файлов Steam; `achloc catalog-install` / `catalog-sync` устанавливают переводы в Steam.
 - **Работа без интернета.** Редактор, сборка, установка и восстановление полностью локальны. Интернет
   нужен только для загрузки из каталога/обновления расширений и (необязательно) для иконок.
 - **Открытый код и свободная лицензия.** MIT; формат каталога и протоколы открыты, сторонние
@@ -93,7 +93,7 @@ CSV/JSON/YAML для переводчиков, поддержка Weblate (Gette
 #### Windows без Python (рекомендуется)
 
 1. Откройте [GitHub Releases](https://github.com/GorplayNowa/achlocalizer/releases) и выберите версию
-   (актуальная — `v1.1.0`).
+   (актуальная — `v2.0.0`).
 2. Скачайте нужный архив:
    - `achlocalizer-<версия>-windows-gui-x64.zip` — графический редактор `AchLocalizer.exe`;
    - `achlocalizer-<версия>-windows-cli-x64.zip` — командная строка `achloc.exe`;
@@ -102,7 +102,7 @@ CSV/JSON/YAML для переводчиков, поддержка Weblate (Gette
 3. Распакуйте архив в любую папку и запустите `AchLocalizer.exe`. Python не требуется.
 4. Сверьте SHA-256 скачанного архива с `SHA256SUMS.txt` из релиза:
    ```powershell
-   Get-FileHash .\achlocalizer-v1.1.0-windows-gui-x64.zip -Algorithm SHA256
+   Get-FileHash .\achlocalizer-v2.0.0-windows-gui-x64.zip -Algorithm SHA256
    ```
 
 > Сборки Windows **не подписаны** сертификатом code signing, поэтому SmartScreen может показать
@@ -236,9 +236,9 @@ AchLocalizer не трогает файлы игры и счётчики дос�
 кнопкой «Импорт…».
 
 **Как отправить перевод в общий каталог?**
-В GUI: сохраните проект → **«Каталог» → «Опубликовать в каталог…»** → укажите папку `catalog/v1`
+В GUI: сохраните проект → **«Каталог» → «Опубликовать в каталог…»** → укажите папку `catalog/v2`
 клона репозитория `achlocalizer-catalog`, версию, лицензию и авторов. Затем проверьте
-`python tools/validate_catalog.py catalog/v1`, закоммитьте файл и `index.json` и откройте PR в ветку
+`python tools/validate_catalog.py catalog/v2`, закоммитьте файл и `index.json` и откройте PR в ветку
 `community`. После ревью перевод попадает в `release`, где CI подписывает и публикует каталог.
 Подробно — [docs/guides/06-publish-catalog.md](docs/guides/06-publish-catalog.md).
 
@@ -295,7 +295,7 @@ achlocalizer (движок, GUI, CLI, хранитель)
         │ HTTP, Ed25519 + SHA-256
         ▼
 achlocalizer-catalog (данные + подпись + GitHub Pages)
-  catalog/v1/index.json(.sig/.pub), games/<appid>/<lang>.json
+  catalog/v2/index.json(.sig/.pub), games/<appid>/<lang>.json
   tools/validate_catalog.py, tools/build_index.py, tools/sign_index.py
         │
         ▼
@@ -432,7 +432,7 @@ achloc build project_925950_ru.json -o UserGameStatsSchema_925950_ru.bin
 
 ### Публикация в каталог
 
-**GUI:** «Каталог» → «Опубликовать в каталог…» → папка `catalog/v1` репозитория каталога, игра,
+**GUI:** «Каталог» → «Опубликовать в каталог…» → папка `catalog/v2` репозитория каталога, игра,
 версия, лицензия, авторы, описание, пересборка `index.json`.
 
 **CLI:**
@@ -442,12 +442,12 @@ git clone https://github.com/GorplayNowa/achlocalizer-catalog
 cd achlocalizer-catalog
 git checkout community
 git checkout -b add-925950-russian
-achloc catalog-bundle ../project_925950_ru.json --out catalog/v1 `
+achloc catalog-bundle ../project_925950_ru.json --out catalog/v2 `
     --version 1.0.0 --license CC-BY-4.0 --author "Ваше имя" `
     --updated-at 2026-12-18T12:00:00Z --game "Here Comes Niko!"
-python tools/validate_catalog.py catalog/v1
-python tools/build_index.py catalog/v1
-git add catalog/v1 && git commit -m "Add Here Comes Niko! (russian)"
+python tools/validate_catalog.py catalog/v2
+python tools/build_index.py catalog/v2
+git add catalog/v2 && git commit -m "Add Here Comes Niko! (russian)"
 git push -u origin add-925950-russian
 ```
 
