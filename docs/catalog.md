@@ -1,4 +1,4 @@
-# Общий каталог переводов (catalog v1)
+# Общий каталог переводов (catalog v2)
 
 Каталог — статический набор JSON-файлов, который публикуется из отдельного репозитория
 (`achlocalizer-catalog`) через GitHub Pages. Он не требует сервера и используется:
@@ -14,7 +14,7 @@
 
 ## Формат
 
-`catalog/v1/index.json` (генерируется, вручную не редактируется):
+`catalog/v2/index.json` (генерируется, вручную не редактируется):
 
 ```json
 {
@@ -42,7 +42,7 @@
 }
 ```
 
-`catalog/v1/games/<appid>/<language>.json` (исходный перевод):
+`catalog/v2/teams/<profile_id>/games/<appid>.json` (исходный перевод):
 
 ```json
 {
@@ -81,7 +81,7 @@
 ## Публикация и импорт в GUI
 
 - **«Каталог» → «Опубликовать в каталог…»**: диалог с папкой `catalog/v1`, названием игры, версией,
-  лицензией, авторами и описанием. Создаёт `games/<appid>/<language>.json` (только переведённые поля,
+  лицензией, авторами и описанием. Создаёт `teams/<profile_id>/games/<appid>.json` (только переведённые поля,
   без исходной схемы и английских текстов) и по флажку пересобирает `index.json`; показывает SHA-256
   и следующие шаги (validate, PR в `community`).
 - **«Каталог» → «Импортировать текущую локализацию…»**: загружает готовый перевод в текущий проект
@@ -99,7 +99,7 @@ achloc catalog-bundle project.json --out catalog/v1 `
     --updated-at 2026-12-18T12:00:00Z --game "Название игры" --json
 ```
 
-Создаёт `catalog/v1/games/<appid>/<language>.json`. В `entries` попадают только непустые
+Создаёт `catalog/v2/teams/<profile_id>/games/<appid>.json`. В `entries` попадают только непустые
 переводы проекта; исходные английские строки не копируются.
 
 ### `catalog-index` — проверить переводы и собрать `index.json`
@@ -146,7 +146,7 @@ achloc catalog-install 925950 --catalog-url https://example.test/catalog/v1/inde
    файл перевода). Загруженное кэшируется в `--cache-dir` (по умолчанию
    `%LOCALAPPDATA%\AchLocalizer\catalog`), проверяется по SHA-256 из индекса;
    при недоступности сети используется кэш. Адрес каталога по умолчанию —
-   `https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json` (переменная окружения
+   `https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json` (переменная окружения
    `ACHLOC_CATALOG_URL` или `--catalog-url`).
 2. Находит исходную схему: `--original` (файл или App ID), иначе `UserGameStatsSchema_<appid>.bin`
    в Steam (`--steam` или автоопределение).
@@ -168,7 +168,7 @@ stderr и возвращает код 1. `--json` печатает полный 
   `release` — защищённая ветка одобренных переводов (PR + CODEOWNERS, запрет force-push/удаления,
   только из неё деплоится GitHub Pages). Прямые правки утверждённых переводов в `release` невозможны
   без ревью; авторство и изменения проверяются в PR.
-- Релизный `catalog/v1/index.json` подписывается Ed25519-ключом в защищённом CI-environment
+- Релизный `catalog/v2/index.json` подписывается Ed25519-ключом в защищённом CI-environment
   `release-signing`; публикуются `index.json.sig` и `index.pub`. Приватный ключ хранится только в
   GitHub Environment secret и локальном `.secrets`, в репозиторий не попадает.
 - Клиенты (`CatalogClient` с официальным URL, расширение браузера, плагин Millennium) требуют
@@ -195,7 +195,7 @@ tools/build_index.py          # только stdlib, тот же формат, �
 
 GitHub Actions на каждый PR валидирует переводы и проверяет, что `index.json` актуален; после
 merge пересобирает индекс и публикует `catalog/` на GitHub Pages. Публичный URL для организации
-`achlocalizer` — `https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json`.
+`achlocalizer` — `https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json`.
 
 ## Расширение браузера
 
@@ -224,3 +224,18 @@ merge пересобирает индекс и публикует `catalog/` н�
 - Скорость и доступность зависят от GitHub Pages/сети; клиенты кэшируют индекс и переводы.
 - Каталог — пользовательские переводы; названия игр и достижений принадлежат правообладателям.
   Не публикуйте оригинальные тексты и файлы игр.
+
+
+## Каталог v2: команды и варианты
+
+- Структура: `teams/<profile_id>/profile.json` (команда, язык, `created_at`, правила/глоссарий,
+  лицензия) и `teams/<profile_id>/games/<appid>.json` (только переведённые строки, `profile_id`,
+  `team`, `entries`). В `index.json` есть `profiles` и `entries` с `profile_id`.
+- Приоритет выбора в клиентах: выбор на странице игры → команда по умолчанию → установленный
+  вариант (`%LOCALAPPDATA%\AchLocalizer\installed.json`) → первый профиль по `created_at`.
+  Специальное значение `__original__`/`Оригинал` означает «не применять перевод».
+- Установка: `achloc catalog-install <appid> --profile <profile_id>` и
+  `achloc catalog-sync --profile <profile_id>`; после установки пишется манифест `installed.json`.
+- Библиотека команды: один `library.json` (`achlocalizer-library`) на все игры команды, только
+  переведённые/изменённые строки. Команды: `library-init`, `library-status`, `library-set`,
+  `library-export`, `library-publish`.
