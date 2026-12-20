@@ -30,7 +30,7 @@ class PublishDialog(QDialog):
     """Collects catalog metadata and target folder for ``catalog-bundle``.
 
     The dialog only prepares a translation file in the catalog repository
-    layout (``catalog/v1/games/<appid>/<language>.json``).  Commit/push and
+    layout (``catalog/v2/teams/<profile>/games/<appid>.json``).  Commit/push and
     pull request remain explicit Git steps.
     """
 
@@ -66,7 +66,7 @@ class PublishDialog(QDialog):
 
         intro = QLabel(
             "Будет создан файл перевода для репозитория achlocalizer-catalog без исходной схемы "
-            "и без английских текстов. Укажите папку catalog/v1 (в клоне репозитория каталога)."
+            "и без английских текстов. Укажите папку catalog/v2 (в клоне репозитория каталога)."
         )
         intro.setObjectName("dialogText")
         intro.setWordWrap(True)
@@ -83,7 +83,7 @@ class PublishDialog(QDialog):
         self.dir_edit = QLineEdit()
         self.dir_edit.setObjectName("apiKeyEdit")
         self.dir_edit.setClearButtonEnabled(True)
-        self.dir_edit.setPlaceholderText("Путь к папке catalog/v1 репозитория achlocalizer-catalog")
+        self.dir_edit.setPlaceholderText("Путь к папке catalog/v2 репозитория achlocalizer-catalog")
         self.dir_edit.setText(default_dir or "")
         browse_btn = QPushButton("Обзор…")
         browse_btn.clicked.connect(self._choose_dir)
@@ -94,7 +94,7 @@ class PublishDialog(QDialog):
         dir_row.addWidget(browse_btn)
         dir_wrap = QWidget()
         dir_wrap.setLayout(dir_row)
-        form.addRow("Папка catalog/v1", dir_wrap)
+        form.addRow("Папка catalog/v2", dir_wrap)
 
         self.game_edit = QLineEdit()
         self.game_edit.setObjectName("apiKeyEdit")
@@ -129,7 +129,7 @@ class PublishDialog(QDialog):
         self.rebuild_check = QCheckBox("Пересобрать index.json в папке каталога")
         self.rebuild_check.setChecked(True)
         self.rebuild_check.setToolTip(
-            "Индекс пересчитывается по всем файлам games/<appid>/<lang>.json выбранной папки."
+            "Индекс пересчитывается по всем файлам teams/<profile>/games/<appid>.json выбранной папки."
         )
         form.addRow("", self.rebuild_check)
 
@@ -143,7 +143,7 @@ class PublishDialog(QDialog):
 
         note = QLabel(
             "После сохранения: проверьте каталог "
-            "<span style='color:" + muted + "'>python tools/validate_catalog.py catalog/v1</span>, "
+            "<span style='color:" + muted + "'>python tools/validate_catalog.py catalog/v2</span>, "
             "закоммитьте файл перевода и index.json и откройте pull request в ветку "
             "<b>community</b> репозитория achlocalizer-catalog. После одобрения перевод попадёт "
             "в ветку <b>release</b>, где CI подписывает и публикует каталог."
@@ -171,7 +171,7 @@ class PublishDialog(QDialog):
     def _choose_dir(self) -> None:
         start = self.dir_edit.text().strip()
         chosen = QFileDialog.getExistingDirectory(
-            self, "Выберите папку catalog/v1 репозитория каталога", start
+            self, "Выберите папку catalog/v2 репозитория каталога", start
         )
         if chosen:
             self.dir_edit.setText(os.path.normpath(chosen))
@@ -195,7 +195,7 @@ class PublishDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "Не указана папка каталога",
-                "Укажите папку catalog/v1 репозитория achlocalizer-catalog.",
+                "Укажите папку catalog/v2 репозитория achlocalizer-catalog.",
             )
             self.dir_edit.setFocus()
             return

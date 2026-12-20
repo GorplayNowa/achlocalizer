@@ -18,8 +18,12 @@ from typing import Any, Optional
 from .. import __version__
 from ..catalog import (
     CatalogClient,
+    PROFILE_FORMAT,
+    PROFILE_FORMAT_VERSION,
     build_from_translation,
     load_translation_file as load_catalog_translation,
+    read_installed_profiles,
+    record_installed_profile,
     translation_from_project,
     write_catalog_index,
     write_translation_file,
@@ -64,6 +68,7 @@ from ..localization.project import (
     LocalizationProject,
     item_internal_id,
 )
+from ..localization.library import LIBRARY_FORMAT, TranslationLibrary
 from ..steam.autoinstall import auto_install, infer_steam_root
 from ..steam.control import (
     launch_steam,
@@ -839,6 +844,8 @@ def cmd_catalog_bundle(args: argparse.Namespace) -> int:
     try:
         translation = translation_from_project(
             project,
+            profile_id=args.profile,
+            team=args.team,
             version=args.version,
             license=args.license or "",
             authors=args.author or [],
@@ -849,7 +856,24 @@ def cmd_catalog_bundle(args: argparse.Namespace) -> int:
     except ValueError as exc:
         return _fail(args, "catalog-bundle", str(exc))
     out_dir = os.path.abspath(args.out or "catalog")
-    rel_path = os.path.join("games", translation["app_id"], f"{translation['language']}.json")
+    team_dir = os.path.join(out_dir, "teams", translation["profile_id"])
+    os.makedirs(team_dir, exist_ok=True)
+    profile_path = os.path.join(team_dir, "profile.json")
+    if not os.path.exists(profile_path):
+        profile_data = {
+            "format": PROFILE_FORMAT,
+            "format_version": PROFILE_FORMAT_VERSION,
+            "id": translation["profile_id"],
+            "team": translation["team"],
+            "language": translation["language"],
+            "created_at": translation.get("updated_at") or translation.get("updated_at", ""),
+            "description": translation.get("description", ""),
+            "license": translation.get("license", ""),
+            "rules_url": "",
+            "glossary_url": "",
+        }
+        atomic_write(profile_path, (json.dumps(profile_data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    rel_path = os.path.join("teams", translation["profile_id"], "games", f"{translation['app_id']}.json")
     path = os.path.join(out_dir, rel_path)
     write_translation_file(path, translation)
     fields = sum(len(v) for v in translation["entries"].values())
@@ -935,7 +959,21 @@ def cmd_catalog_install(args: argparse.Namespace) -> int:
                 available = ", ".join(sorted({str(e.get("language")) for e in other}))
                 raise CliError(f"Для App ID {app_id} нет перевода на языке {wanted_lang}; доступны: {available}")
             raise CliError(f"В каталоге нет перевода для App ID {app_id}")
-        entry = _select_catalog_entry(entries)
+        if args.profile and not any(str(e.get("profile_id")) == args.profile for e in entries):
+            available = ", ".join(sorted({str(e.get("profile_id")) for e in entries}))
+            raise CliError(f"В каталоге нет профиля {args.profile} для App ID {app_id}; доступны: {available}")
+        installed = read_installed_profiles()
+        installed_pid = ""
+        info = installed.get(str(app_id))
+        if isinstance(info, dict):
+            installed_pid = str(info.get("profile_id") or "")
+        entry = client.select_entry(
+            app_id, wanted_lang,
+            app_choice=args.profile or "",
+            installed_profile=installed_pid,
+        )
+        if entry is None:
+            raise CliError(f"В каталоге нет перевода для App ID {app_id}")
         translation = client.get_translation(entry, refresh=bool(args.refresh))
         source_label = client.translation_url(entry)
 
@@ -962,6 +1000,8 @@ def cmd_catalog_install(args: argparse.Namespace) -> int:
         "app_id": translation["app_id"],
         "game": translation["game"],
         "language": translation["language"],
+        "profile_id": translation.get("profile_id", ""),
+        "team": translation.get("team", ""),
         "source_language": translation["source_language"],
         "version": translation["version"],
         "updated_at": translation.get("updated_at", ""),
@@ -1022,6 +1062,16 @@ def cmd_catalog_install(args: argparse.Namespace) -> int:
     payload["ok"] = bool(auto_report.get("ok"))
     if payload["ok"]:
         payload["registered"] = _register_for_guard(app_id, result.data, original_path, source_label, original_bytes=original_bytes, target_language=translation.get("language"), source_language=translation.get("source_language", "english"))
+        try:
+            record_installed_profile(
+                app_id,
+                str(translation.get("profile_id") or entry.get("profile_id") if entry else translation.get("profile_id") or ""),
+                team=str(translation.get("team") or ""),
+                applied_schema_sha256=sha256_bytes(result.data),
+                original_schema_sha256=sha256_bytes(original_bytes),
+            )
+        except OSError:
+            pass
         if args.guard_autostart:
             res = install_autostart(force_offline=bool(args.guard_force_offline))
             payload["guard_autostart"] = res
@@ -1110,13 +1160,29 @@ def cmd_catalog_sync(args: argparse.Namespace) -> int:
         return _finish_catalog_sync(args, payload, lines)
 
     discovery = _make_discovery(args.steam)
+    installed_manifest = read_installed_profiles()
     tasks: list[dict[str, Any]] = []
     for app_id in sorted(entries_by_app):
-        entry = _select_catalog_entry(entries_by_app[app_id])
+        app_entries = entries_by_app[app_id]
+        if args.profile:
+            app_entries = [e for e in app_entries if str(e.get("profile_id")) == args.profile]
+            if not app_entries:
+                continue
+        installed_info = installed_manifest.get(str(app_id))
+        installed_pid = str(installed_info.get("profile_id") or "") if isinstance(installed_info, dict) else ""
+        entry = client.select_entry(
+            app_id, wanted_lang,
+            app_choice=args.profile or "",
+            installed_profile=installed_pid,
+        )
+        if entry is None:
+            continue
         record: dict[str, Any] = {
             "app_id": app_id,
             "game": entry.get("game", ""),
             "language": wanted_lang,
+            "profile_id": str(entry.get("profile_id") or ""),
+            "team": str(entry.get("team") or ""),
             "status": "pending",
             "ok": False,
             "path": "",
@@ -1222,6 +1288,16 @@ def cmd_catalog_sync(args: argparse.Namespace) -> int:
         )
         if reg:
             payload["registered"].append(reg)
+        try:
+            record_installed_profile(
+                record["app_id"],
+                str(tr.get("profile_id") or record.get("profile_id") or ""),
+                team=str(tr.get("team") or record.get("team") or ""),
+                applied_schema_sha256=sha256_bytes(record["_data"]),
+                original_schema_sha256=sha256_bytes(record.get("_original") or b""),
+            )
+        except OSError:
+            pass
         record.pop("_data", None)
         record.pop("_original", None)
         record.pop("_translation", None)
@@ -1753,6 +1829,84 @@ def cmd_batch_build(args: argparse.Namespace) -> int:
 # ======================================================================
 # parser
 # ======================================================================
+
+
+# ======================================================================
+# library workspace commands
+# ======================================================================
+def _load_library(path: str) -> TranslationLibrary:
+    try:
+        return TranslationLibrary.load(path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise CliError(f"Не удалось открыть библиотеку {path}: {exc}") from exc
+
+
+def cmd_library_init(args: argparse.Namespace) -> int:
+    path = os.path.abspath(args.library)
+    if os.path.exists(path) and not args.force:
+        raise CliError(f"Файл библиотеки уже существует: {path} (используйте --force для перезаписи)")
+    library = TranslationLibrary(
+        profile_id=args.profile,
+        team=args.team,
+        language=normalize_language(args.lang or "russian") or "russian",
+        created_at=args.created_at or None,
+        description=args.description or "",
+        license=args.license or "",
+        rules_url=args.rules_url or "",
+        glossary_url=args.glossary_url or "",
+    )
+    library.save(path)
+    payload = {"ok": True, "command": "library-init", "library": path, "profile_id": library.profile_id, "team": library.team}
+    return _out(args, payload, [f"Библиотека создана: {path}", f"  Профиль: {library.profile_id} ({library.team}), язык: {library.language}"])
+
+
+def cmd_library_status(args: argparse.Namespace) -> int:
+    library = _load_library(args.library)
+    games = []
+    for app_id in sorted(library.games):
+        game = library.games[app_id]
+        entries = game.get("entries") or {}
+        games.append({"app_id": app_id, "game": game.get("game", ""), "achievements": len(entries), "fields": sum(len(v) for v in entries.values()), "updated_at": game.get("updated_at", "")})
+    payload = {"ok": True, "command": "library-status", "library": os.path.abspath(args.library), "profile_id": library.profile_id, "team": library.team, "language": library.language, "games": games}
+    lines = [f"Библиотека: {args.library}", f"  Профиль: {library.profile_id} ({library.team}), язык: {library.language}", f"  Игр с переводом: {len(games)}"]
+    for g in games:
+        lines.append(f"  {g['app_id']}  {g['game']}  достижений: {g['achievements']}  полей: {g['fields']}")
+    return _out(args, payload, lines)
+
+
+def cmd_library_set(args: argparse.Namespace) -> int:
+    library = _load_library(args.library)
+    project = _load_project(args.project)
+    count = library.set_game_from_project(project)
+    library.save(args.library)
+    payload = {"ok": True, "command": "library-set", "library": os.path.abspath(args.library), "app_id": project.app_id, "game": project.gamename, "entries": count}
+    return _out(args, payload, [f"Игра {project.gamename or project.app_id} (App ID {project.app_id}) сохранена в библиотеку: {count} переведённых достижений."])
+
+
+def cmd_library_export(args: argparse.Namespace) -> int:
+    library = _load_library(args.library)
+    app_id = str(args.app_id)
+    discovery = _make_discovery(args.steam)
+    if args.schema:
+        schema_path = resolve_schema_path(args.schema, discovery)
+    else:
+        schema_path = resolve_schema_path(app_id, discovery)
+    project = library.open_game(app_id, schema_path)
+    out = os.path.abspath(args.output) if args.output else None
+    if out:
+        project.save(out)
+    payload = {"ok": True, "command": "library-export", "library": os.path.abspath(args.library), "app_id": app_id, "schema": schema_path, "output": out, "stats": project.stats()}
+    return _out(args, payload, [f"Игра {app_id} открыта из библиотеки: {len(project.items)} элементов" + (f", проект сохранён: {out}" if out else "")])
+
+
+def cmd_library_publish(args: argparse.Namespace) -> int:
+    library = _load_library(args.library)
+    result = library.publish_catalog(args.out, version=args.version)
+    payload = {"ok": True, "command": "library-publish", **result}
+    lines = [f"Каталог опубликован: {result['catalog']} (профиль {result['profile_id']}, игр: {result['games']})"]
+    return _out(args, payload, lines)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -1864,10 +2018,49 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reapply-attempts", type=int, default=3, help="сколько раз повторно применять перевод, если Steam его затёр (по умолчанию 3)")
     p.set_defaults(func=cmd_auto_install)
 
+    # library workspace
+    p = add("library-init", "создать библиотеку команды (один workspace на все игры)")
+    p.add_argument("library", help="путь к library.json")
+    p.add_argument("--profile", required=True, help="id профиля/команды (латиница, дефисы)")
+    p.add_argument("--team", required=True, help="название команды")
+    p.add_argument("--lang", default="russian", help="язык перевода (по умолчанию russian)")
+    p.add_argument("--created-at", help="дата создания профиля (ISO UTC; по умолчанию сейчас)")
+    p.add_argument("--description", default="", help="описание перевода")
+    p.add_argument("--license", default="", help="лицензия перевода")
+    p.add_argument("--rules-url", default="", help="ссылка на правила команды")
+    p.add_argument("--glossary-url", default="", help="ссылка на глоссарий команды")
+    p.add_argument("--force", action="store_true", help="перезаписать существующий файл")
+    p.set_defaults(func=cmd_library_init)
+
+    p = add("library-status", "показать все переведённые игры библиотеки")
+    p.add_argument("library", help="путь к library.json")
+    p.set_defaults(func=cmd_library_status)
+
+    p = add("library-set", "сохранить текущий проект игры в библиотеку команды (только изменённые строки)")
+    p.add_argument("library", help="путь к library.json")
+    p.add_argument("project", help="файл проекта игры (JSON)")
+    p.set_defaults(func=cmd_library_set)
+
+    p = add("library-export", "открыть игру из библиотеки как проект редактора")
+    p.add_argument("library", help="путь к library.json")
+    p.add_argument("app_id", help="App ID игры")
+    p.add_argument("--schema", help="исходная схема .bin (по умолчанию ищется в Steam)")
+    p.add_argument("--steam", help="путь к папке Steam")
+    p.add_argument("-o", "--output", help="куда сохранить project JSON")
+    p.set_defaults(func=cmd_library_export)
+
+    p = add("library-publish", "опубликовать все игры библиотеки в каталог v2 (teams/<profile>)")
+    p.add_argument("library", help="путь к library.json")
+    p.add_argument("--out", default="catalog", help="корень каталога")
+    p.add_argument("--version", default="1.0.0", help="версия перевода")
+    p.set_defaults(func=cmd_library_publish)
+
     # catalog-bundle
     p = add("catalog-bundle", "собрать файл перевода для общего каталога из проекта редактора (translation.json)")
     p.add_argument("project", help="файл проекта (JSON)")
-    p.add_argument("--out", default="catalog", help="корень каталога (файл будет сохранён в <out>/games/<appid>/<lang>.json)")
+    p.add_argument("--out", default="catalog", help="корень каталога (файл будет сохранён в <out>/teams/<profile>/games/<appid>.json)")
+    p.add_argument("--profile", default="default", help="id профиля/команды перевода (латиница, дефисы)")
+    p.add_argument("--team", default="Default", help="название команды перевода")
     p.add_argument("--version", default="1.0.0", help="версия перевода (по умолчанию 1.0.0)")
     p.add_argument("--license", default="", help="лицензия перевода (например, CC-BY-4.0)")
     p.add_argument("--author", action="append", default=[], help="автор перевода (можно несколько раз)")
@@ -1892,6 +2085,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("app_id", nargs="?", help="App ID игры (необязателен, если указан --translation-file)")
     p.add_argument("--lang", default=None, help="язык перевода (по умолчанию russian при поиске в каталоге)")
+    p.add_argument("--profile", default="", help="id профиля/команды перевода в каталоге")
     p.add_argument("--translation-file", help="локальный файл translation.json (без обращения к сети)")
     p.add_argument("--catalog-url", help="URL index.json каталога (по умолчанию ACHLOC_CATALOG_URL или публичный каталог)")
     p.add_argument("--cache-dir", help="папка кэша каталога")
@@ -1920,6 +2114,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(компаньон/установщик; --dry-run, --quiet, --guard-autostart)",
     )
     p.add_argument("--lang", default="russian", help="язык перевода (по умолчанию russian)")
+    p.add_argument("--profile", default="", help="id профиля/команды перевода (только игры с этим профилем)")
     p.add_argument("--catalog-url", help="URL index.json каталога")
     p.add_argument("--cache-dir", help="папка кэша каталога")
     p.add_argument("--refresh", action="store_true", help="загрузить каталог заново")

@@ -2715,6 +2715,8 @@ class MainWindow(QMainWindow):
         description: str = "",
         updated_at: Optional[str] = None,
         rebuild_index: bool = True,
+        profile_id: str = "default",
+        team: str = "Default",
     ) -> dict[str, Any]:
         """Write a catalog ``translation.json`` for the current project.
 
@@ -2725,9 +2727,11 @@ class MainWindow(QMainWindow):
             raise RuntimeError("Проект не открыт")
         out_dir = os.path.abspath(out_dir) if str(out_dir or "").strip() else ""
         if not out_dir:
-            raise ValueError("Не указана папка catalog/v1 репозитория каталога")
+            raise ValueError("Не указана папка catalog/v2 репозитория каталога")
         translation = translation_from_project(
             self.project,
+            profile_id=profile_id,
+            team=team,
             version=version or "1.0.0",
             license=license or "",
             authors=authors or [],
@@ -2735,7 +2739,24 @@ class MainWindow(QMainWindow):
             game=game or None,
             description=description or "",
         )
-        rel_path = os.path.join("games", translation["app_id"], f"{translation['language']}.json")
+        team_dir = os.path.join(out_dir, "teams", translation["profile_id"])
+        os.makedirs(team_dir, exist_ok=True)
+        profile_path = os.path.join(team_dir, "profile.json")
+        if not os.path.exists(profile_path):
+            from ..catalog import PROFILE_FORMAT, PROFILE_FORMAT_VERSION
+            import json as _json
+            profile_data = {
+                "format": PROFILE_FORMAT, "format_version": PROFILE_FORMAT_VERSION,
+                "id": translation["profile_id"], "team": translation["team"],
+                "language": translation["language"],
+                "created_at": translation.get("updated_at") or "",
+                "description": translation.get("description", ""),
+                "license": translation.get("license", ""),
+                "rules_url": "", "glossary_url": "",
+            }
+            with open(profile_path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(_json.dumps(profile_data, ensure_ascii=False, indent=2) + "\n")
+        rel_path = os.path.join("teams", translation["profile_id"], "games", f"{translation['app_id']}.json")
         path = os.path.join(out_dir, rel_path)
         write_translation_file(path, translation)
         fields = sum(len(v) for v in translation["entries"].values())
@@ -2748,6 +2769,8 @@ class MainWindow(QMainWindow):
             "app_id": translation["app_id"],
             "game": translation["game"],
             "language": translation["language"],
+            "profile_id": translation["profile_id"],
+            "team": translation["team"],
             "version": translation["version"],
             "achievements": len(translation["entries"]),
             "fields": fields,

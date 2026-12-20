@@ -60,11 +60,13 @@ __all__ = [
 
 TRANSLATION_FORMAT = "achlocalizer-translation"
 CATALOG_FORMAT = "achlocalizer-catalog"
-FORMAT_VERSION = 1
+PROFILE_FORMAT = "achlocalizer-profile"
+PROFILE_FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 #: Placeholder for the public GitHub Pages catalog.  Override with
 #: ``ACHLOC_CATALOG_URL`` or the CLI ``--catalog-url`` option.
-DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v1/index.json"
+DEFAULT_CATALOG_URL = "https://gorplaynowa.github.io/achlocalizer-catalog/v2/index.json"
 
 _ENV_CATALOG_URL = ("ACHLOC_CATALOG_URL", "ACHLOC_CATALOG_URL")
 _ENV_CACHE_DIR = ("ACHLOC_CATALOG_CACHE", "ACHLOC_CATALOG_CACHE")
@@ -84,6 +86,7 @@ OFFICIAL_CATALOG_PREFIX = "https://gorplaynowa.github.io/achlocalizer-catalog/"
 _TAG_RE = re.compile(r"<\s*/?\s*[a-zA-Z!][^>]*>")
 _SCRIPT_URI_RE = re.compile(r"(?i)(javascript|vbscript)\s*:|data\s*:\s*text/html")
 _URL_RE = re.compile(r"(?i)https?://|www\.")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
 _FORBIDDEN_CHARS = set("\u200b\u200c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2061\u2062\u2063\u2064\u2066\u2067\u2068\u2069\ufeff\u00ad")
 
 
@@ -166,6 +169,7 @@ def normalize_translation(
     *,
     expected_app_id: Optional[str] = None,
     expected_language: Optional[str] = None,
+    expected_profile_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Validate a ``translation.json`` document and return its canonical form."""
     if not isinstance(data, dict):
@@ -187,6 +191,13 @@ def normalize_translation(
         expected = normalize_language(expected_language)
         if expected and language != expected:
             raise CatalogError(f"Язык перевода ({language}) не совпадает с ожидаемым ({expected})")
+    profile_id = _require_text(data.get("profile_id"), "profile_id").strip()
+    if not _SLUG_RE.match(profile_id):
+        raise CatalogError(f"Некорректный profile_id: {profile_id!r}")
+    if expected_profile_id is not None and profile_id != expected_profile_id:
+        raise CatalogError(f"Профиль перевода ({profile_id}) не совпадает с ожидаемым ({expected_profile_id})")
+    team = _require_text(data.get("team"), "team").strip()
+    check_moderated_text(team, "team", max_len=128)
     game = _require_text(data.get("game", data.get("gamename", "")), "game")
     check_moderated_text(game, "game", max_len=256)
     source_language_raw = data.get("source_language", "english")
@@ -247,6 +258,8 @@ def normalize_translation(
         "app_id": app_id,
         "game": game,
         "language": language,
+        "profile_id": profile_id,
+        "team": team,
         "source_language": source_language,
         "version": translation_version,
         "updated_at": updated_at,
@@ -263,6 +276,8 @@ def normalize_translation(
 def translation_from_project(
     project: LocalizationProject,
     *,
+    profile_id: str = "default",
+    team: str = "Default",
     version: str = "1.0.0",
     license: str = "",
     authors: Optional[Iterable[str]] = None,
@@ -286,6 +301,8 @@ def translation_from_project(
         "app_id": project.app_id,
         "game": game or project.gamename or f"App {project.app_id}",
         "language": normalize_language(project.target_language) or project.target_language,
+        "profile_id": profile_id,
+        "team": team,
         "source_language": normalize_language(project.source_language) or "english",
         "version": str(version or "1.0.0"),
         "updated_at": updated_at if updated_at is not None else _now_iso(),
@@ -385,43 +402,90 @@ def _relative_url(base: str, path: str) -> str:
     return base + path
 
 
+def normalize_profile(data: Any, *, expected_id: Optional[str] = None) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise CatalogError("Профиль перевода должен быть JSON-объектом")
+    if data.get("format") != PROFILE_FORMAT:
+        raise CatalogError(f"Неизвестный формат профиля: {data.get('format')!r}")
+    if data.get("format_version") != PROFILE_FORMAT_VERSION:
+        raise CatalogError(f"Неподдерживаемая версия профиля: {data.get('format_version')!r}")
+    profile_id = _require_text(data.get("id"), "id").strip()
+    if not _SLUG_RE.match(profile_id):
+        raise CatalogError(f"Некорректный id профиля: {profile_id!r}")
+    if expected_id is not None and profile_id != expected_id:
+        raise CatalogError(f"id профиля ({profile_id}) не совпадает с папкой ({expected_id})")
+    team = _require_text(data.get("team"), "team").strip()
+    check_moderated_text(team, "team", max_len=128)
+    language = normalize_language(_require_text(data.get("language"), "language"))
+    if not language or language == "token":
+        raise CatalogError("Некорректный язык профиля")
+    created_at = _require_text(data.get("created_at"), "created_at").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", created_at):
+        raise CatalogError("created_at должен быть в формате YYYY-MM-DDTHH:MM:SSZ")
+    return {
+        "format": PROFILE_FORMAT,
+        "format_version": PROFILE_FORMAT_VERSION,
+        "id": profile_id,
+        "team": team,
+        "language": language,
+        "created_at": created_at,
+        "description": str(data.get("description") or "").strip(),
+        "license": str(data.get("license") or "").strip(),
+        "rules_url": str(data.get("rules_url") or "").strip(),
+        "glossary_url": str(data.get("glossary_url") or "").strip(),
+    }
+
+
 def build_catalog_index(
     catalog_root: str,
     *,
     base_url: str = "",
     generated_at: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Scan ``<catalog_root>/games/<appid>/<lang>.json`` and build ``index.json``."""
+    """Scan ``<catalog_root>/teams/<profile>/games/<appid>.json`` and build ``index.json``."""
     root = os.path.abspath(catalog_root)
-    games_dir = os.path.join(root, "games")
-    if not os.path.isdir(games_dir):
-        raise CatalogError(f"Папка каталога не найдена: {games_dir}")
-    entries: list[dict[str, Any]] = []
+    teams_dir = os.path.join(root, "teams")
+    if not os.path.isdir(teams_dir):
+        raise CatalogError(f"Папка каталога не найдена: {teams_dir}")
+    profiles: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
-    for app_dir in sorted(os.listdir(games_dir)):
-        app_path = os.path.join(games_dir, app_dir)
-        if not os.path.isdir(app_path):
+    for profile_dir in sorted(os.listdir(teams_dir)):
+        team_path = os.path.join(teams_dir, profile_dir)
+        if not os.path.isdir(team_path):
             continue
-        for filename in sorted(os.listdir(app_path)):
+        profile_path = os.path.join(team_path, "profile.json")
+        rel_profile = f"teams/{profile_dir}/profile.json"
+        try:
+            with open(profile_path, "r", encoding="utf-8") as fh:
+                profiles[profile_dir] = normalize_profile(json.load(fh), expected_id=profile_dir)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, CatalogError) as exc:
+            errors.append(f"{rel_profile}: {exc}")
+    ordered_profiles = {
+        p["id"]: p for p in sorted(profiles.values(), key=lambda p: (p["created_at"], p["team"], p["id"]))
+    }
+    entries: list[dict[str, Any]] = []
+    for profile_id, profile in ordered_profiles.items():
+        games_dir = os.path.join(teams_dir, profile_id, "games")
+        if not os.path.isdir(games_dir):
+            continue
+        for filename in sorted(os.listdir(games_dir)):
             if not filename.lower().endswith(".json"):
                 continue
-            file_path = os.path.join(app_path, filename)
-            if not os.path.isfile(file_path):
-                continue
-            rel_path = f"games/{app_dir}/{filename}"
+            app_id = filename[:-5]
+            file_path = os.path.join(games_dir, filename)
+            rel_path = f"teams/{profile_id}/games/{filename}"
             try:
                 with open(file_path, "rb") as fh:
                     raw = fh.read()
                 data = json.loads(raw.decode("utf-8"))
-                normalized = normalize_translation(data)
-                if normalized["app_id"] != app_dir:
-                    raise CatalogError(
-                        f"App ID внутри файла ({normalized['app_id']}) не совпадает с папкой ({app_dir})"
-                    )
-                if filename.lower() != f"{normalized['language']}.json":
-                    raise CatalogError(
-                        f"Имя файла {filename} не совпадает с языком перевода ({normalized['language']})"
-                    )
+                normalized = normalize_translation(
+                    data,
+                    expected_app_id=app_id,
+                    expected_profile_id=profile_id,
+                    expected_language=profile["language"],
+                )
+                if normalized["team"] != profile["team"]:
+                    raise CatalogError("team не совпадает с профилем")
             except (OSError, UnicodeDecodeError, json.JSONDecodeError, CatalogError) as exc:
                 errors.append(f"{rel_path}: {exc}")
                 continue
@@ -431,6 +495,8 @@ def build_catalog_index(
                     "app_id": normalized["app_id"],
                     "game": normalized["game"],
                     "language": normalized["language"],
+                    "profile_id": profile_id,
+                    "team": normalized["team"],
                     "version": normalized["version"],
                     "updated_at": normalized["updated_at"],
                     "path": rel_path,
@@ -443,22 +509,24 @@ def build_catalog_index(
                     "license": normalized["license"],
                 }
             )
-    if errors and not entries:
-        raise CatalogError("Каталог не содержит корректных переводов: " + "; ".join(errors[:5]))
     if errors:
         raise CatalogError("Ошибки валидации каталога: " + "; ".join(errors[:10]))
-    entries.sort(key=lambda e: (e["app_id"], e["language"], e["path"]))
+    if not ordered_profiles:
+        raise CatalogError("В каталоге нет профилей перевода")
+    entries.sort(key=lambda e: (e["app_id"], e["profile_id"]))
     base = (base_url or "").strip()
     if base and not base.endswith("/"):
         base += "/"
     if generated_at is None:
         stamps = [e["updated_at"] for e in entries if e.get("updated_at")]
+        stamps += [p["created_at"] for p in ordered_profiles.values()]
         generated_at = max(stamps) if stamps else _now_iso()
     return {
         "format": CATALOG_FORMAT,
         "format_version": FORMAT_VERSION,
         "generated_at": generated_at,
         "base_url": base,
+        "profiles": ordered_profiles,
         "entries": entries,
     }
 
@@ -484,6 +552,14 @@ def _validate_index(data: Any) -> dict[str, Any]:
         raise CatalogError(f"Неизвестный формат каталога: {data.get('format')!r}")
     if data.get("format_version") != FORMAT_VERSION:
         raise CatalogError(f"Неподдерживаемая версия каталога: {data.get('format_version')!r}")
+    profiles = data.get("profiles")
+    if not isinstance(profiles, dict) or not profiles:
+        raise CatalogError("index.json: поле profiles должно быть непустым объектом")
+    for pid, profile in profiles.items():
+        if not isinstance(profile, dict) or str(profile.get("id")) != str(pid):
+            raise CatalogError(f"index.json: некорректный профиль {pid!r}")
+        _require_text(profile.get("team"), f"profiles.{pid}.team")
+        _require_text(profile.get("created_at"), f"profiles.{pid}.created_at")
     entries = data.get("entries")
     if not isinstance(entries, list):
         raise CatalogError("index.json: поле entries должно быть списком")
@@ -492,6 +568,9 @@ def _validate_index(data: Any) -> dict[str, Any]:
             raise CatalogError("index.json: запись каталога должна быть объектом")
         _normalize_app_id(entry.get("app_id"))
         _require_text(entry.get("language"), "index.entries.language")
+        pid = _require_text(entry.get("profile_id"), "index.entries.profile_id")
+        if pid not in profiles:
+            raise CatalogError(f"index.json: запись ссылается на неизвестный профиль {pid!r}")
         _require_text(entry.get("path"), "index.entries.path")
         sha = _require_text(entry.get("sha256"), "index.entries.sha256")
         if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha.lower()):
@@ -611,6 +690,7 @@ class CatalogClient:
         wanted_id = _normalize_app_id(app_id)
         wanted_lang = normalize_language(language) if language else None
         index = self.index()
+        profiles = index.get("profiles") or {}
         result = []
         for entry in index.get("entries", []):
             if str(entry.get("app_id")) != wanted_id:
@@ -618,7 +698,32 @@ class CatalogClient:
             if wanted_lang and normalize_language(entry.get("language")) != wanted_lang:
                 continue
             result.append(entry)
+        def _key(e: dict[str, Any]) -> tuple[str, str, str]:
+            p = profiles.get(str(e.get("profile_id") or ""), {})
+            return (str(p.get("created_at") or ""), str(p.get("team") or e.get("team") or ""), str(e.get("profile_id") or ""))
+        result.sort(key=_key)
         return result
+
+    def select_entry(
+        self,
+        app_id: str,
+        language: Optional[str] = None,
+        *,
+        app_choice: str = "",
+        default_profile: str = "",
+        installed_profile: str = "",
+    ) -> Optional[dict[str, Any]]:
+        """Pick one profile entry: per-game choice -> default team -> installed -> oldest profile."""
+        entries = self.find(app_id, language)
+        if not entries:
+            return None
+        for wanted in (app_choice, default_profile, installed_profile):
+            if not wanted:
+                continue
+            for entry in entries:
+                if str(entry.get("profile_id")) == str(wanted):
+                    return entry
+        return entries[0]
 
     def _resolve_entry_url(self, index: dict[str, Any], entry: dict[str, Any]) -> str:
         path = str(entry.get("path") or "")
@@ -650,6 +755,7 @@ class CatalogClient:
                         json.loads(cached.decode("utf-8")),
                         expected_app_id=str(entry.get("app_id") or "") or None,
                         expected_language=str(entry.get("language") or "") or None,
+                        expected_profile_id=str(entry.get("profile_id") or "") or None,
                     )
                 except (UnicodeDecodeError, json.JSONDecodeError, CatalogError):
                     pass
@@ -663,6 +769,7 @@ class CatalogClient:
                         json.loads(cached.decode("utf-8")),
                         expected_app_id=str(entry.get("app_id") or "") or None,
                         expected_language=str(entry.get("language") or "") or None,
+                        expected_profile_id=str(entry.get("profile_id") or "") or None,
                     )
                 except (UnicodeDecodeError, json.JSONDecodeError, CatalogError):
                     pass
@@ -678,8 +785,63 @@ class CatalogClient:
                 data,
                 expected_app_id=str(entry.get("app_id") or "") or None,
                 expected_language=str(entry.get("language") or "") or None,
+                expected_profile_id=str(entry.get("profile_id") or "") or None,
             )
         except (UnicodeDecodeError, json.JSONDecodeError, CatalogError) as exc:
             raise CatalogError(f"Получен некорректный файл перевода: {exc}") from exc
         self._write_cache(blob_path, raw)
         return normalized
+
+
+# ======================================================================
+# installed profile manifest (read by the Millennium plugin)
+# ======================================================================
+def installed_manifest_path() -> str:
+    env = os.environ.get("ACHLOC_INSTALLED_MANIFEST")
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "AchLocalizer", "installed.json")
+    return os.path.join(os.path.expanduser("~"), ".local", "share", "achlocalizer", "installed.json")
+
+
+def read_installed_profiles(path: Optional[str] = None) -> dict[str, Any]:
+    manifest = path or installed_manifest_path()
+    try:
+        with open(manifest, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def record_installed_profile(
+    app_id: str,
+    profile_id: str,
+    *,
+    team: str = "",
+    applied_schema_sha256: str = "",
+    original_schema_sha256: str = "",
+    path: Optional[str] = None,
+) -> dict[str, Any]:
+    manifest = path or installed_manifest_path()
+    data = read_installed_profiles(manifest)
+    data[str(app_id)] = {
+        "profile_id": str(profile_id),
+        "team": str(team),
+        "applied_schema_sha256": str(applied_schema_sha256),
+        "original_schema_sha256": str(original_schema_sha256),
+        "installed_at": _now_iso(),
+    }
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    atomic_write(manifest, text.encode("utf-8"))
+    return data
+
+
+def clear_installed_profile(app_id: str, *, path: Optional[str] = None) -> None:
+    manifest = path or installed_manifest_path()
+    data = read_installed_profiles(manifest)
+    if str(app_id) in data:
+        del data[str(app_id)]
+        atomic_write(manifest, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
